@@ -155,6 +155,16 @@ def test_recommend_runs_end_to_end_with_defender(recommender):
     assert out["score"].is_monotonic_decreasing
 
 
+def test_every_point_names_its_sub_zone(recommender):
+    """Attainability is a per-sub-zone share; the client needs each point's
+    sub-zone to turn those shares into a shot distribution (the engine's
+    simulated shot map)."""
+    out = recommender.recommend(player_id="P_TALL", season="2023-24", top_n=10_000)
+    expected = rec_mod.attach_sub_zone(out[["zone", "loc_x", "loc_y"]])["sub_zone"]
+    assert (out["sub_zone"].values == expected.values).all()
+    assert {"Above the Break 3 (centre)", "Above the Break 3 (wing)"} <= set(out["sub_zone"])
+
+
 def test_recommend_without_defender_uses_league_average_not_nulls(recommender):
     """
     Omitting a defender means "against a typical defender". Leaving the columns

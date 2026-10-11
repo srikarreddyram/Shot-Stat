@@ -121,6 +121,8 @@ export function ShotReplay({
   label,
   unit = "game",
   perShotMs = 7,
+  replayToken = 0,
+  showReplayButton = true,
 }: {
   /** The shots' 4th field is the game number (unit "game") or the period. */
   data: Pick<ShotList, "shots" | "attempts" | "games">;
@@ -130,6 +132,11 @@ export function ShotReplay({
   /** Launch spacing before the 2.6-7 s clamp: a season's thousands of shots
    *  need it tiny, one game's few dozen can be followed one by one. */
   perShotMs?: number;
+  /** Change it to replay from outside, when the page has its own controls
+   *  (the engine's shot map, whose matchup badges sit where the built-in
+   *  button would). */
+  replayToken?: number;
+  showReplayButton?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [run, setRun] = useState(0);
@@ -220,7 +227,7 @@ export function ShotReplay({
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [data, filter, run, ch, unit, perShotMs]);
+  }, [data, filter, run, ch, unit, perShotMs, replayToken]);
 
   return (
     <div style={{ position: "relative" }}>
@@ -232,26 +239,28 @@ export function ShotReplay({
         aria-label={label}
         style={{ width: "100%", height: "auto", display: "block", borderRadius: 4 }}
       />
-      <button
-        onClick={() => setRun((r) => r + 1)}
-        aria-label="Replay the shots"
-        style={{
-          position: "absolute",
-          top: 8,
-          right: 8,
-          background: "rgba(10,10,15,0.72)",
-          color: "#E9E4D8",
-          border: "1px solid rgba(255,255,255,0.18)",
-          borderRadius: 3,
-          padding: "4px 9px",
-          cursor: "pointer",
-          fontFamily: F.mono,
-          fontSize: 9.5,
-          letterSpacing: "0.18em",
-        }}
-      >
-        ↻ REPLAY
-      </button>
+      {showReplayButton && (
+        <button
+          onClick={() => setRun((r) => r + 1)}
+          aria-label="Replay the shots"
+          style={{
+            position: "absolute",
+            top: 8,
+            right: 8,
+            background: "rgba(10,10,15,0.72)",
+            color: "#E9E4D8",
+            border: "1px solid rgba(255,255,255,0.18)",
+            borderRadius: 3,
+            padding: "4px 9px",
+            cursor: "pointer",
+            fontFamily: F.mono,
+            fontSize: 9.5,
+            letterSpacing: "0.18em",
+          }}
+        >
+          ↻ REPLAY
+        </button>
+      )}
     </div>
   );
 }
