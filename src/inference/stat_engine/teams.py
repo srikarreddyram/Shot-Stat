@@ -9,7 +9,7 @@ import pandas as pd
 from src.inference.player_ratings import resolve_rating_season
 from src.inference.seasons import stat_engine_season
 from .formatting import _clean
-from .players import build_player_stat_table
+from .players import build_player_stat_table, signed_rosters
 
 
 def build_team_stat_table(engine, season: str | None = None) -> pd.DataFrame:
@@ -71,8 +71,19 @@ def team_full_profile(engine, team_id: str, season: str | None = None) -> dict |
 
     players = build_player_stat_table(engine, season)
     roster = players[players["team_id"] == str(team_id)] if not players.empty else players
+    # Between seasons the roster is the signed one: players with numbers
+    # this season, plus rookies and arrivals with none yet, listed without.
+    newcomers = []
+    signed = signed_rosters(engine, season)
+    if signed is not None:
+        known = set(players["player_id"]) if not players.empty else set()
+        newcomers = [
+            {"player_id": r["player_id"], "name": r["name"], "position": _clean(r["position"]),
+             "off_rating": None, "def_rating_ours": None, "no_stats": True}
+            for _, r in signed[(signed["team_id"] == str(team_id)) & ~signed["player_id"].isin(known)].iterrows()
+        ]
 
-    if team_row.empty and roster.empty:
+    if team_row.empty and roster.empty and not newcomers:
         return None
 
     return {
@@ -81,9 +92,9 @@ def team_full_profile(engine, team_id: str, season: str | None = None) -> dict |
         "team_abbrev": team_row.iloc[0]["team_abbrev"] if not team_row.empty else None,
         "def_rating": _clean(team_row.iloc[0]["def_rating"]) if not team_row.empty else None,
         "season": season,
-        "roster": [
+        "roster": sorted([
             {"player_id": r["player_id"], "name": r["name"], "position": _clean(r.get("position")),
              "off_rating": _clean(r.get("off_rating")), "def_rating_ours": _clean(r.get("def_rating_ours"))}
-            for _, r in roster.sort_values("name").iterrows()
-        ] if not roster.empty else [],
+            for _, r in roster.iterrows()
+        ] + newcomers, key=lambda p: p["name"]),
     }

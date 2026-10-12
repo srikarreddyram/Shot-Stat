@@ -87,6 +87,9 @@ export type RosterEntry = {
   position: string | null;
   off_rating: number | null;
   def_rating_ours: number | null;
+  /** Signed for the new season with no numbers yet (a rookie or a new
+   *  arrival): listed on the roster, but there is no profile to open. */
+  no_stats?: boolean;
 };
 
 export type TeamProfile = {

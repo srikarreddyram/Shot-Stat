@@ -1364,11 +1364,19 @@ function TeamProfileView({ teamId, teamRows, teamCols, onBack, onOpenPlayer }: {
           </thead>
           <tbody>
             {profile.roster.map((p) => (
-              <tr key={p.player_id} onClick={() => onOpenPlayer(p.player_id)}>
+              <tr key={p.player_id} onClick={p.no_stats ? undefined : () => onOpenPlayer(p.player_id)}
+                  style={p.no_stats ? { cursor: "default" } : undefined}>
                 <td className="se-name se-left" style={{ padding: "7px 12px" }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
                     <PlayerAvatar playerId={p.player_id} teamAbbrev={profile.team_abbrev} size={24} />
                     {p.name}
+                    {/* A rookie or new arrival: on the signed roster, no numbers yet. */}
+                    {p.no_stats && (
+                      <span title={`No ${profile.season} stats`} style={{ ...NUM, fontSize: 8.5, letterSpacing: "0.16em", color: C.gold,
+                                     border: `1px solid ${C.edgeStrong}`, borderRadius: 2, padding: "1px 5px" }}>
+                        NEW
+                      </span>
+                    )}
                   </span>
                 </td>
                 <td style={{ color: C.muted, fontSize: 11, padding: "7px 12px" }}>{p.position ?? "—"}</td>

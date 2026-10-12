@@ -9,6 +9,7 @@ import weakref
 
 import numpy as np
 import pandas as pd
+from sqlalchemy import text
 
 from src.features.creation import load_creation_profiles
 from src.features.defensive_activity import load_defensive_activity_profiles
@@ -37,6 +38,29 @@ def _team_ids_by_abbrev() -> dict[str, str]:
     ids = {t["abbreviation"]: str(t["id"]) for t in teams.get_teams()}
     ids.update({"NJN": ids["BKN"], "NOH": ids["NOP"], "NOK": ids["NOP"]})
     return ids
+
+
+def signed_rosters(engine, season: str) -> pd.DataFrame | None:
+    """The newest season's signed rosters (player_id, team_id, name,
+    position) when that season is newer than `season`, the season on
+    screen — between seasons, or before the new one is the Stat Engine's
+    default. None otherwise.
+
+    In that window the newest season's rows are exactly the signed rosters
+    (current_roster_ingestor; nobody has played yet, or only a few games),
+    so they answer "what team is he on now" for everyone: a player missing
+    from them is released, unsigned or retired, and a player with no row in
+    `season` is a rookie or a new arrival."""
+    with engine.connect() as conn:
+        newest = conn.execute(text(
+            "SELECT MAX(season) FROM players WHERE team_id IS NOT NULL")).scalar()
+        latest_shots = conn.execute(text("SELECT MAX(season) FROM shots")).scalar()
+    if not newest or newest <= season or (latest_shots and season < latest_shots):
+        return None
+    return pd.read_sql(
+        "SELECT player_id, team_id, name, position FROM players WHERE season = ? AND team_id IS NOT NULL",
+        engine, params=(newest,),
+    )
 
 
 # The table joins a dozen sources and takes ~2 s to build; every profile,
@@ -115,7 +139,15 @@ def _build_player_stat_table(engine, season: str) -> pd.DataFrame:
     # has to be 2019-20's team — LeBron James's 2019-20 profile is a Lakers
     # season, whoever he plays for now.
     latest = pd.read_sql("SELECT MAX(season) AS s FROM shots", engine)["s"].iloc[0]
-    if latest is None or season >= latest:
+    # Between seasons a player not on any signed roster has no team now —
+    # not the one he finished last season with (Drew Timme, released, was
+    # still on the Lakers). Kept off the fills below.
+    unsigned = pd.Series(False, index=players.index)
+    signed = signed_rosters(engine, season)
+    if signed is not None:
+        players["team_id"] = players["player_id"].map(signed.set_index("player_id")["team_id"])
+        unsigned = players["team_id"].isna()
+    elif latest is None or season >= latest:
         current_team = pd.read_sql(
             "SELECT player_id, team_id, MAX(season) FROM players "
             "WHERE team_id IS NOT NULL GROUP BY player_id",
@@ -127,7 +159,7 @@ def _build_player_stat_table(engine, season: str) -> pd.DataFrame:
     # Fill it here (read-time only, nothing is written back) from the team of
     # his last game that season, else from the NBA's own advanced stats, so a
     # past season's profile and leaderboard still say who he played for.
-    missing_team = players["team_id"].isna()
+    missing_team = players["team_id"].isna() & ~unsigned
     if missing_team.any():
         last_game = pd.read_sql(
             "SELECT player_id, team_id, MAX(game_date) FROM player_game_logs "
@@ -135,7 +167,7 @@ def _build_player_stat_table(engine, season: str) -> pd.DataFrame:
             engine, params=(season,),
         ).set_index("player_id")["team_id"]
         players.loc[missing_team, "team_id"] = players.loc[missing_team, "player_id"].map(last_game)
-        missing_team = players["team_id"].isna()
+        missing_team = players["team_id"].isna() & ~unsigned
     if missing_team.any():
         advanced_team = pd.read_sql(
             "SELECT player_id, team_abbrev FROM player_advanced_stats "

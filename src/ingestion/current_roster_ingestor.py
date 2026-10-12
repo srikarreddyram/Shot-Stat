@@ -24,6 +24,7 @@ from pathlib import Path
 
 from nba_api.stats.endpoints import commonteamroster
 from nba_api.stats.static import teams as nba_teams_static
+from sqlalchemy import update
 from sqlalchemy.dialects.sqlite import insert as sqlite_upsert
 from tqdm import tqdm
 
@@ -44,6 +45,35 @@ def _normalize_position(pos: str) -> str | None:
         "Guard-Forward": "G-F", "Forward-Guard": "F-G",
     }
     return position_map.get(pos, pos)
+
+
+def replace_team_roster(session, season: str, team_id: str, players: list[dict]) -> int:
+    """Make the stored roster for (season, team) exactly `players`: upsert
+    each one, and take the team off anyone stored with it who isn't on the
+    roster any more. Upserting alone never removed anyone, so a player
+    signed in July and waived in September stayed on the team for good
+    (teams had 24 "signed" players). Called only with a roster the API
+    actually returned, so a failed call can't empty a team. Returns how
+    many players were taken off."""
+    for p_data in players:
+        stmt = sqlite_upsert(Player.__table__).values(**p_data)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["player_id", "season"],
+            set_={
+                "name": stmt.excluded.name,
+                "position": stmt.excluded.position,
+                "team_id": stmt.excluded.team_id,
+            },
+        )
+        session.execute(stmt)
+    on_roster = [p["player_id"] for p in players]
+    released = session.execute(
+        update(Player.__table__)
+        .where(Player.__table__.c.season == season, Player.__table__.c.team_id == team_id,
+               Player.__table__.c.player_id.notin_(on_roster))
+        .values(team_id=None)
+    )
+    return released.rowcount or 0
 
 
 def ingest_current_rosters(seasons: list[str]):
@@ -90,18 +120,10 @@ def ingest_current_rosters(seasons: list[str]):
                 })
 
             with Session() as session:
-                for p_data in players_to_upsert:
-                    stmt = sqlite_upsert(Player.__table__).values(**p_data)
-                    stmt = stmt.on_conflict_do_update(
-                        index_elements=["player_id", "season"],
-                        set_={
-                            "name": stmt.excluded.name,
-                            "position": stmt.excluded.position,
-                            "team_id": stmt.excluded.team_id,
-                        },
-                    )
-                    session.execute(stmt)
+                released = replace_team_roster(session, season, str(team_id), players_to_upsert)
                 session.commit()
+            if released:
+                print(f"    {team_abbr}: {released} no longer on the roster")
 
             season_players += len(players_to_upsert)
             time.sleep(config.REQUEST_DELAY)

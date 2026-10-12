@@ -612,3 +612,24 @@ def test_a_past_season_with_no_stored_team_falls_back_to_his_last_game(engine):
         session.commit()
     row = se.build_player_stat_table(engine, "2019-20").set_index("player_id").loc["OLDTIMER"]
     assert row["team_id"] == "T_LAST"
+
+
+def test_between_seasons_rosters_are_the_signed_ones(engine):
+    """Before the new season, the team page lists the new season's signed
+    roster: a released player is on no team, and a rookie is listed without
+    numbers. (Drew Timme was still on the Lakers; their new arrivals were
+    missing.)"""
+    Session = sessionmaker(bind=engine)
+    with Session() as session:
+        for pid, team in (("STAYS", "T1"), ("RELEASED", "T1"), ("TRADED", "T2")):
+            session.add(Player(player_id=pid, season="2024-25", name=pid, position="G", team_id=team))
+            session.add(Shot(shot_id=f"s-{pid}", game_id="G1", player_id=pid, season="2024-25", shot_made=1))
+        for pid, team in (("STAYS", "T1"), ("TRADED", "T1"), ("ROOKIE", "T1")):
+            session.add(Player(player_id=pid, season="2025-26", name=pid, position="F", team_id=team))
+        session.commit()
+    table = se.build_player_stat_table(engine, "2024-25").set_index("player_id")
+    assert table.loc["RELEASED", "team_id"] is None or pd.isna(table.loc["RELEASED", "team_id"])
+    assert table.loc["TRADED", "team_id"] == "T1"
+    roster = {p["player_id"]: p for p in se.team_full_profile(engine, "T1", "2024-25")["roster"]}
+    assert set(roster) == {"STAYS", "TRADED", "ROOKIE"}
+    assert roster["ROOKIE"].get("no_stats") and not roster["STAYS"].get("no_stats")
