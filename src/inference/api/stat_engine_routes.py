@@ -157,6 +157,11 @@ def _shot_map_args(season_type: str, span: int = 1):
         raise HTTPException(status_code=422, detail="span must be 1 or 3 seasons.")
 
 
+def _side_arg(side: str):
+    if side not in ("offense", "defense"):
+        raise HTTPException(status_code=422, detail="side must be offense or defense.")
+
+
 def _latest_shot_season(player_id: str) -> Optional[str]:
     from sqlalchemy import text
 
@@ -167,17 +172,19 @@ def _latest_shot_season(player_id: str) -> Optional[str]:
 
 @router.get("/stats/player/{player_id}/shot-map")
 def stat_engine_player_shot_map(player_id: str, season: Optional[str] = None,
-                                season_type: str = "regular", span: int = 1):
+                                season_type: str = "regular", span: int = 1, side: str = "offense"):
     """Where a player shoots from (a smooth density on a 1-ft grid) and how
-    well vs the league by zone, for one season or the three ending in it.
+    well vs the league by zone, for one season or the three ending in it —
+    or, side=defense, the same for the shots taken by the players he guarded.
     See shot_maps.py for why efficiency is by zone, and the shrinkage."""
     if _state.db_engine is None:
         raise HTTPException(status_code=503, detail="Database not loaded.")
     from src.inference.shot_maps import player_shot_map
 
     _shot_map_args(season_type, span)
+    _side_arg(side)
     season = season or _latest_shot_season(player_id)
-    out = player_shot_map(_state.db_engine, player_id, season, season_type, span) if season else None
+    out = player_shot_map(_state.db_engine, player_id, season, season_type, span, side) if season else None
     if out is None:
         raise HTTPException(status_code=404, detail=f"No shots for player {player_id} in {season}.")
     return out
@@ -185,15 +192,17 @@ def stat_engine_player_shot_map(player_id: str, season: Optional[str] = None,
 
 @router.get("/stats/player/{player_id}/shots")
 def stat_engine_player_shots(player_id: str, season: Optional[str] = None,
-                             season_type: str = "regular", span: int = 1):
-    """Every shot in the window, in order, for the animated shot replay."""
+                             season_type: str = "regular", span: int = 1, side: str = "offense"):
+    """Every shot in the window (his, or side=defense the ones taken on
+    him), in order, for the animated shot replay."""
     if _state.db_engine is None:
         raise HTTPException(status_code=503, detail="Database not loaded.")
     from src.inference.shot_maps import player_shots
 
     _shot_map_args(season_type, span)
+    _side_arg(side)
     season = season or _latest_shot_season(player_id)
-    out = player_shots(_state.db_engine, player_id, season, season_type, span) if season else None
+    out = player_shots(_state.db_engine, player_id, season, season_type, span, side=side) if season else None
     if out is None:
         raise HTTPException(status_code=404, detail=f"No shots for player {player_id} in {season}.")
     return out

@@ -290,19 +290,31 @@ def build_shot_map(shots: pd.DataFrame, league: dict[str, float]) -> dict:
     }
 
 
+def _shooter_column(side: str) -> str:
+    """Whose shots: the player's own ("offense"), or those of the players he
+    was matched up on ("defense") — shots.defender_id is the player who
+    guarded the shooter most in that game (matchup data), not who contested
+    that particular shot."""
+    if side not in ("offense", "defense"):
+        raise ValueError("side must be offense or defense")
+    return "s.player_id" if side == "offense" else "s.defender_id"
+
+
 def player_shot_map(engine, player_id: str, season: str, season_type: str = "regular",
-                    span: int = 1) -> dict | None:
+                    span: int = 1, side: str = "offense") -> dict | None:
     """Where one player shoots from, and how well vs the league by zone, over
-    `season` (span=1) or it and the seasons before it (span=3)."""
+    `season` (span=1) or it and the seasons before it (span=3) — or, with
+    side="defense", the same for the shots his assignments took on him."""
     if season_type not in SEASON_TYPES:
         raise ValueError(f"season_type must be one of {sorted(SEASON_TYPES)}")
     seasons = season_window(season, span)
     params = {"pid": player_id, "seasons": seasons, "po": SEASON_TYPES[season_type]}
-    shots = _load(engine, "s.player_id = :pid AND s.season IN :seasons AND s.playoff_flag = :po", params)
+    shots = _load(engine, f"{_shooter_column(side)} = :pid AND s.season IN :seasons AND s.playoff_flag = :po",
+                  params)
     if shots.empty:
         return None
     out = build_shot_map(shots, league_zone_rates(engine, seasons, season_type))
-    return {"player_id": player_id, "season": season, "seasons": seasons,
+    return {"player_id": player_id, "side": side, "season": season, "seasons": seasons,
             "season_type": season_type, **out}
 
 
@@ -485,18 +497,19 @@ MAX_SHOTS = 2500
 
 
 def player_shots(engine, player_id: str, season: str, season_type: str = "regular",
-                 span: int = 1, limit: int = MAX_SHOTS) -> dict | None:
-    """Every shot a player took in the window, in the order he took them —
-    for the profile's shot replay, which plays them back one by one. Each
-    shot is [loc_x, loc_y, made, game number]. Past `limit` the shots are
-    thinned evenly, which keeps both the order and the make rate."""
+                 span: int = 1, limit: int = MAX_SHOTS, side: str = "offense") -> dict | None:
+    """Every shot a player took in the window (or, side="defense", every shot
+    taken on him), in order — for the profile's shot replay, which plays
+    them back one by one. Each shot is [loc_x, loc_y, made, game number].
+    Past `limit` the shots are thinned evenly, which keeps both the order
+    and the make rate."""
     if season_type not in SEASON_TYPES:
         raise ValueError(f"season_type must be one of {sorted(SEASON_TYPES)}")
     seasons = season_window(season, span)
-    stmt = text("""
+    stmt = text(f"""
         SELECT s.loc_x, s.loc_y, s.shot_made, g.date
         FROM shots s JOIN games g ON g.game_id = s.game_id
-        WHERE s.player_id = :pid AND s.season IN :seasons AND s.playoff_flag = :po
+        WHERE {_shooter_column(side)} = :pid AND s.season IN :seasons AND s.playoff_flag = :po
           AND s.loc_x IS NOT NULL AND s.loc_y IS NOT NULL
         ORDER BY g.date, s.game_id, s.quarter, s.time_remaining DESC
     """).bindparams(bindparam("seasons", expanding=True))
@@ -504,8 +517,8 @@ def player_shots(engine, player_id: str, season: str, season_type: str = "regula
                                            "po": SEASON_TYPES[season_type]})
     if df.empty:
         return None
-    return {"player_id": player_id, "season": season, "seasons": seasons, "season_type": season_type,
-            **_replay_payload(df, limit)}
+    return {"player_id": player_id, "side": side, "season": season, "seasons": seasons,
+            "season_type": season_type, **_replay_payload(df, limit)}
 
 
 def _replay_payload(df: pd.DataFrame, limit: int) -> dict:

@@ -294,17 +294,22 @@ function signed(v: number | null) {
   return `${pts > 0 ? "+" : pts < 0 ? "−" : ""}${Math.abs(pts).toFixed(1)}`;
 }
 
-function gapColor(v: number | null, attempts = Infinity) {
+/** Green for good, red for bad. On a defensive map (the shots a player or
+ *  team allowed) a gap below the league is the good one. */
+function gapColor(v: number | null, attempts = Infinity, lowerIsBetter = false) {
   if (v == null || Math.abs(v) < 0.01 || attempts < SMALL_SAMPLE) return C.muted;
-  return v > 0 ? "#16A34A" : "#DC2626";
+  return v > 0 !== lowerIsBetter ? "#16A34A" : "#DC2626";
 }
 
 export function ZoneTable({
   data,
   distributions,
+  lowerIsBetter = false,
 }: {
   data: ShotMapData;
   distributions?: Map<string, number[]>;
+  /** A defensive map: below the league is good. */
+  lowerIsBetter?: boolean;
 }) {
   // League ranks are the leaderboard's: one regular season, qualified
   // players only (the page empties the distribution when he isn't).
@@ -336,8 +341,10 @@ export function ZoneTable({
         formatStat(z.share, "pct"),
         formatStat(z.fg_pct, "pct"),
         formatStat(z.league_fg_pct, "pct"),
-        <span style={{ color: gapColor(z.vs_league) }}>{signed(z.vs_league)}</span>,
-        <span style={{ color: gapColor(z.vs_league_adjusted) }}>
+        <span style={{ color: gapColor(z.vs_league, Infinity, lowerIsBetter) }}>
+          {signed(z.vs_league)}
+        </span>,
+        <span style={{ color: gapColor(z.vs_league_adjusted, Infinity, lowerIsBetter) }}>
           {signed(z.vs_league_adjusted)}
         </span>,
         ...(ranked ? [rank(z)] : []),
@@ -395,6 +402,7 @@ function ShotMapPanel({
   distributions,
   defaultMode = "chart",
   extra,
+  lowerIsBetter = false,
 }: {
   title: string;
   pathFor: (range: Range) => string;
@@ -407,6 +415,8 @@ function ShotMapPanel({
   distributions?: Map<string, number[]>;
   defaultMode?: ViewMode;
   extra?: ReactNode;
+  /** A defensive map (shots allowed): below the league is good. */
+  lowerIsBetter?: boolean;
 }) {
   const [mode, setMode] = useViewMode(defaultMode);
   const [metric, setMetric] = useState<ShotMetric>(shotsPathFor ? "shots" : "frequency");
@@ -480,7 +490,7 @@ function ShotMapPanel({
       ) : !data ? (
         <div style={{ fontSize: 12, color: C.muted, padding: "18px 0" }}>Loading shot map…</div>
       ) : mode === "table" ? (
-        <ZoneTable data={data} distributions={distributions} />
+        <ZoneTable data={data} distributions={distributions} lowerIsBetter={lowerIsBetter} />
       ) : (
         <div
           className="se-rise"
@@ -507,7 +517,7 @@ function ShotMapPanel({
             )}
           </div>
           <div style={{ flex: "1 1 300px", minWidth: 0 }}>
-            <ZoneTable data={data} distributions={distributions} />
+            <ZoneTable data={data} distributions={distributions} lowerIsBetter={lowerIsBetter} />
           </div>
         </div>
       )}
@@ -529,25 +539,54 @@ export function ShotMapCard({
   distributions?: Map<string, number[]>;
   defaultMode?: ViewMode;
 }) {
+  // OFFENSE: his own shots. DEFENSE: the shots of the players he was matched
+  // up on — the same switch the team card has, from the same matchup data.
+  const [side, setSide] = useState<"offense" | "defense">("offense");
+  const base = `/stats/player/${encodeURIComponent(playerId)}`;
   return (
     <ShotMapPanel
-      title="Shot map"
-      noun="WHERE HE SHOOTS"
-      distributions={distributions}
+      title={side === "offense" ? "Shot map" : "Shot map — shots taken on him"}
+      noun={side === "offense" ? "WHERE HE SHOOTS" : "WHERE THEY SHOOT ON HIM"}
+      // League ranks are for a player's own zone FG%; there are none for the
+      // shots he allows.
+      distributions={side === "offense" ? distributions : undefined}
       defaultMode={defaultMode}
+      lowerIsBetter={side === "defense"}
+      extra={
+        <Segmented
+          value={side}
+          onChange={(v) => setSide(v as "offense" | "defense")}
+          options={[
+            { value: "offense", label: "OFFENSE" },
+            { value: "defense", label: "DEFENSE" },
+          ]}
+        />
+      }
       pathFor={(r) =>
-        `/stats/player/${encodeURIComponent(playerId)}/shot-map?season=${season}&season_type=${r.type}&span=${r.span}`
+        `${base}/shot-map?season=${season}&side=${side}&season_type=${r.type}&span=${r.span}`
       }
       shotsPathFor={(r) =>
-        `/stats/player/${encodeURIComponent(playerId)}/shots?season=${season}&season_type=${r.type}&span=${r.span}`
+        `${base}/shots?season=${season}&side=${side}&season_type=${r.type}&span=${r.span}`
       }
-      captions={{
-        shots:
-          "Every shot, replayed in the order he took it: each ball flies from its spot to the rim and leaves a green dot if it went in, a red cross if it didn't.",
-        frequency:
-          "Where his shots came from — darker means more often. Heaves from beyond 33 ft are counted but not drawn.",
-        vs_league: VS_LEAGUE_CAPTION("three seasons gives the steadier picture."),
-      }}
+      captions={
+        side === "offense"
+          ? {
+              shots:
+                "Every shot, replayed in the order he took it: each ball flies from its spot to the rim and leaves a green dot if it went in, a red cross if it didn't.",
+              frequency:
+                "Where his shots came from — darker means more often. Heaves from beyond 33 ft are counted but not drawn.",
+              vs_league: VS_LEAGUE_CAPTION("three seasons gives the steadier picture."),
+            }
+          : {
+              shots:
+                "Every shot taken by the players he guarded, replayed in order — green went in, red didn't. The matchup is whoever he guarded most in each game, from the NBA's matchup data, not who contested each shot.",
+              frequency:
+                "Where the players he guarded shot from — darker means more often. The matchup is per game, not per shot.",
+              vs_league: VS_LEAGUE_CAPTION(
+                "for a defender, blue (the players he guards shooting below league average) is good.",
+              ),
+            }
+      }
     />
   );
 }
@@ -567,6 +606,7 @@ export function TeamShotMapCard({
       title={side === "offense" ? "Shot map — their shots" : "Shot map — opponents' shots"}
       noun={side === "offense" ? "WHERE THEY SHOOT" : "WHERE OPPONENTS SHOOT"}
       defaultMode={defaultMode}
+      lowerIsBetter={side === "defense"}
       extra={
         <Segmented
           value={side}
@@ -656,7 +696,7 @@ function MiniMap({ map, metric }: { map: SubsetMap; metric: ShotMetric }) {
         {map.expected_fg_pct != null && (
           <span style={{ color: C.muted }}> (exp. {formatStat(map.expected_fg_pct, "pct")})</span>
         )}{" "}
-        <span style={{ color: gapColor(map.vs_expected, map.attempts) }}>
+        <span style={{ color: gapColor(map.vs_expected, map.attempts, map.key === "defense") }}>
           {signed(map.vs_expected)}
         </span>
         {thin && map.attempts > 0 && <span style={{ color: C.muted }}> · small sample</span>}

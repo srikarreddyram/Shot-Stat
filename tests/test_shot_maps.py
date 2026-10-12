@@ -254,3 +254,18 @@ def test_team_shots_for_the_replay(league):
     assert dfn["attempts"] == 20 and dfn["games"] == 1
     assert off["attempts"] > dfn["attempts"] and off["games"] == 2
     assert team_shots(league, "T_NONE", SEASON) is None
+
+
+def test_defense_side_maps_the_shots_taken_on_him(engine):
+    """side="defense" reads shots.defender_id: the shots of the players he was
+    matched up on, not his own."""
+    rows = [dict(shot_id=f"D_{i}", game_id="0022500001", player_id="SCORER", defender_id="STOPPER",
+                 season=SEASON, shot_made=int(i < 6), loc_x=0.0, loc_y=255.0, zone="Above the Break 3",
+                 playoff_flag=0) for i in range(30)]
+    with engine.begin() as conn:
+        conn.execute(Shot.__table__.insert(), rows)
+    dfn = player_shot_map(engine, "STOPPER", SEASON, side="defense")
+    assert dfn["side"] == "defense" and (dfn["attempts"], dfn["makes"]) == (30, 6)
+    assert player_shot_map(engine, "STOPPER", SEASON) is None  # he took none himself
+    with pytest.raises(ValueError):
+        player_shot_map(engine, "STOPPER", SEASON, side="both")
