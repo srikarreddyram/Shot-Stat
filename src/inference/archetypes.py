@@ -130,6 +130,7 @@ TRAITS: list[Trait] = [
     Trait("floor_spacing", "Floor Spacing (volume)", ["zone_fga_above_break3", "catch_shoot_share"]),
     Trait("shooting_efficiency", "Overall Shooting Efficiency", ["season_fg_pct", "career_3p_pct", "ft_pct"]),
     Trait("scoring_load", "Scoring Load", ["pts", "fga"]),
+    Trait("foul_drawing", "Foul Drawing", ["fta", "pfd", "free_throw_rate"]),
 ]
 
 TRAIT_BY_KEY = {t.key: t for t in TRAITS}
@@ -160,6 +161,11 @@ def compute_traits(table: pd.DataFrame) -> pd.DataFrame:
             out["rim_fga_pg"] = pd.to_numeric(out["zone_fga_rim"], errors="coerce") / games
         if "zone_fga_midrange" in out:
             out["midrange_fga_pg"] = pd.to_numeric(out["zone_fga_midrange"], errors="coerce") / games
+
+    # Free throws per shot: how often his attempts end at the line.
+    if "fta" in out and "fga" in out:
+        fga = pd.to_numeric(out["fga"], errors="coerce")
+        out["free_throw_rate"] = pd.to_numeric(out["fta"], errors="coerce") / fga.where(fga > 0)
 
     # Assists against shots: the NBA's AST% (share of teammates' baskets he
     # assisted while on the floor) over its USG% (share of team possessions
@@ -314,6 +320,13 @@ LEAD_HANDLER_AST_PCT = 0.30
 # pass (Morant 1.47, Cunningham 1.45) do not.
 PASS_FIRST_RATIO = 1.5
 
+# A Foul Machine lives at the line: free throws a game in the top 5% of
+# rotation players (95th percentile in 2025-26: 6.2) AND free throws per
+# shot in the top 10% (90th: 0.41) — volume alone would crown every
+# high-usage scorer, rate alone a big who gets hacked on four shots a game.
+FOUL_MACHINE_FTA = 6.0
+FOUL_MACHINE_FT_RATE = 0.40
+
 # The curated archetype set. Every "requires" trait threshold is a league
 # PERCENTILE (0.70 = better than 70% of the league on that trait), not a raw
 # stat threshold — this is what keeps the thresholds meaningful across
@@ -405,6 +418,17 @@ ARCHETYPES: list[ArchetypeDef] = [
                  # efficiency) and high enough from three to mean it.
                  min_raw=(("rim_fga_pg", 1.5), ("midrange_fga_pg", 1.5), ("three_fga_pg", 3.0)),
                  rank_traits=["rim_efficiency", "midrange_efficiency", "three_point_efficiency", "scoring_load"],
+                 tier="skill"),
+
+    ArchetypeDef("foul_machine", "Foul Machine", "Shooting",
+                 "Lives at the free-throw line — draws fouls on a big share of his shots, and takes a lot of them.",
+                 # This name used to belong to a player who COMMITS fouls (now
+                 # Foul Prone), which is not what it means to anyone who
+                 # follows the league: Gilgeous-Alexander and Dončić, the
+                 # definition of the term, never had it.
+                 requires=[],
+                 min_raw=(("fta", FOUL_MACHINE_FTA), ("free_throw_rate", FOUL_MACHINE_FT_RATE)),
+                 rank_traits=["foul_drawing"],
                  tier="skill"),
 
     # ── Wings & Forwards ─────────────────────────────────────────────────
@@ -536,7 +560,7 @@ ARCHETYPES: list[ArchetypeDef] = [
                  requires=[("self_creation", 0.70), ("connective", -0.35), ("ball_security", -0.35)],
                  rank_traits=["self_creation"],
                  tier="pattern"),
-    ArchetypeDef("foul_machine", "Foul Machine", "Notable patterns",
+    ArchetypeDef("foul_prone", "Foul Prone", "Notable patterns",
                  "Racks up personal fouls at a rate that puts him in constant foul trouble.",
                  requires=[],
                  rank_traits=[],
@@ -646,7 +670,7 @@ def _qualifies(row: pd.Series, arch: ArchetypeDef) -> bool:
 
 def _match_score(row: pd.Series, arch: ArchetypeDef) -> float:
     if not arch.rank_traits:
-        # An archetype defined purely by min_stat (Foul Machine) ranks by
+        # An archetype defined purely by min_stat (Foul Prone) ranks by
         # that same gate stat rather than an empty trait list.
         if arch.min_stat:
             return float(row.get(f"__gate_pctile_{arch.min_stat[0]}", 0.0) or 0.0)
@@ -661,6 +685,21 @@ def _match_score(row: pd.Series, arch: ArchetypeDef) -> float:
 # Specialist — up to this many, the most descriptive first.
 MAX_LABELS = 6
 MAX_SECONDARY = MAX_LABELS - 1
+# Of those, at most this many identity labels. Past three they stop saying
+# who he is and start repeating it, and crowd out the skills that do say
+# something: Gilgeous-Alexander's five identities (Big Guard, Scoring Guard,
+# Two-Way Wing, Point-of-Attack Defender, Pick-and-Roll Hub) left room for
+# one skill, so "Foul Machine" never showed; Nikola Jokić's fourth identity
+# was "Glue Guy", ahead of being a Foul Machine and a Rebounding Specialist.
+MAX_IDENTITY_LABELS = 3
+
+
+def shown_matches(matches: list[tuple["ArchetypeDef", float]]) -> list[tuple["ArchetypeDef", float]]:
+    """The labels a player is shown, from ranked_matches: up to
+    MAX_IDENTITY_LABELS identities, then skills and patterns, MAX_LABELS in
+    all."""
+    identities = [m for m in matches if m[0].tier == "identity"][:MAX_IDENTITY_LABELS]
+    return (identities + [m for m in matches if m[0].tier != "identity"])[:MAX_LABELS]
 
 
 TIER_ORDER = {"identity": 0, "skill": 1, "pattern": 2}
@@ -717,7 +756,7 @@ def _label_season(engine, season: str | None) -> pd.DataFrame:
 
     table = compute_traits(table)
 
-    # The one non-trait gate (Foul Machine) needs its own percentile column,
+    # The one non-trait gate (Foul Prone) needs its own percentile column,
     # built the same way a trait's inputs are.
     for stat_key in {a.min_stat[0] for a in ARCHETYPES if a.min_stat}:
         raw = pd.to_numeric(table.get(stat_key), errors="coerce")
@@ -730,7 +769,7 @@ def _label_season(engine, season: str | None) -> pd.DataFrame:
 
     primary_keys, primary_labels, primary_scores, secondary_lists = [], [], [], []
     for idx, row in table.iterrows():
-        matches = ranked_matches(row) if eligible_for_any.loc[idx] else []
+        matches = shown_matches(ranked_matches(row)) if eligible_for_any.loc[idx] else []
         if not matches:
             primary_keys.append(None); primary_labels.append(None); primary_scores.append(None)
             secondary_lists.append([])
@@ -742,7 +781,7 @@ def _label_season(engine, season: str | None) -> pd.DataFrame:
         secondary_lists.append([
             {"key": arch.key, "label": arch.label, "category": arch.category,
              "blurb": arch.blurb, "score": round(score * 100), "tier": arch.tier}
-            for arch, score in matches[1:MAX_LABELS]
+            for arch, score in matches[1:]
         ])
 
     table["archetype_key"] = primary_keys

@@ -589,3 +589,33 @@ def test_garbage_time_minutes_earn_no_label(engine):
         session.commit()
     row = arc.compute_archetypes(engine, "2024-25").set_index("player_id").loc["CAMEO"]
     assert row["archetype_key"] is None
+
+
+def test_foul_machine_lives_at_the_line():
+    """"Foul Machine" means drawing fouls (it used to mean committing them,
+    and Gilgeous-Alexander and Dončić never had it)."""
+    fm = arc.ARCHETYPE_BY_KEY["foul_machine"]
+    assert arc._qualifies(_row(fta=9.0, free_throw_rate=0.46), fm)        # Gilgeous-Alexander
+    assert arc._qualifies(_row(fta=10.1, free_throw_rate=0.44), fm)       # Dončić
+    assert not arc._qualifies(_row(fta=7.5, free_throw_rate=0.35), fm)    # volume, not rate (Jaylen Brown)
+    assert not arc._qualifies(_row(fta=4.0, free_throw_rate=0.55), fm)    # rate on few shots
+    # Committing fouls is its own label now.
+    assert arc.ARCHETYPE_BY_KEY["foul_prone"].label == "Foul Prone"
+
+
+def test_free_throw_rate_is_derived():
+    out = arc.compute_traits(pd.DataFrame({"fta": [9.0, 1.0], "fga": [18.0, 0.0]}))
+    assert out["free_throw_rate"].iloc[0] == pytest.approx(0.5)
+    assert np.isnan(out["free_throw_rate"].iloc[1])
+
+
+def test_identities_leave_room_for_skills():
+    """Five identities used to fill a star's labels before any skill showed."""
+    by = arc.ARCHETYPE_BY_KEY
+    ident = [(by[k], 0.9) for k in ("big_guard", "scoring_guard", "two_way_wing", "poa_defender", "pnr_hub")
+             if by[k].tier == "identity"]
+    skills = [(by["three_level_scorer"], 0.9), (by["foul_machine"], 0.9), (by["shot_creator"], 0.8)]
+    shown = arc.shown_matches(ident + skills)
+    assert sum(1 for a, _ in shown if a.tier == "identity") == min(len(ident), arc.MAX_IDENTITY_LABELS)
+    assert by["foul_machine"] in [a for a, _ in shown]
+    assert len(shown) <= arc.MAX_LABELS
