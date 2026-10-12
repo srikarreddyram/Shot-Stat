@@ -1339,20 +1339,16 @@ function TeamProfileView({ teamId, teamRows, teamCols, onBack, onOpenPlayer }: {
         </div>
       </Card>
 
-      <div className="se-rise">
-        <SeasonAverages kind="team" id={teamId} />
-      </div>
-
-      <div className="se-rise" style={riseDelay(1)}>
-        <TeamShotMapCard teamId={teamId} season={profile.season} />
-      </div>
-
-      <div className="se-rise" style={riseDelay(2)}>
-        <GameLogCard kind="team" id={teamId} season={profile.season} onOpenPlayer={onOpenPlayer} />
-      </div>
-
       <Card style={{ padding: "15px 19px 12px", marginBottom: 16 }}>
-        <div style={{ marginBottom: 12 }}><SectionLabel>Roster</SectionLabel></div>
+        <div style={{ marginBottom: 12 }}>
+          <SectionLabel>Roster · {profile.roster_season ?? profile.season}</SectionLabel>
+          {profile.roster_season && profile.roster_season !== profile.season && (
+            <div style={{ fontSize: 11, color: C.faint, marginTop: 6, lineHeight: 1.5 }}>
+              Signed for {profile.roster_season}. Ratings are from {profile.season}; NEW players have no{" "}
+              {profile.season} numbers.
+            </div>
+          )}
+        </div>
         <table className="se-table" style={{ marginTop: -2 }}>
           <thead>
             <tr>
@@ -1388,6 +1384,18 @@ function TeamProfileView({ teamId, teamRows, teamCols, onBack, onOpenPlayer }: {
         </table>
         {profile.roster.length === 0 && <EmptyState>NO ROSTERED PLAYERS THIS SEASON</EmptyState>}
       </Card>
+
+      <div className="se-rise">
+        <SeasonAverages kind="team" id={teamId} />
+      </div>
+
+      <div className="se-rise" style={riseDelay(1)}>
+        <TeamShotMapCard teamId={teamId} season={profile.season} />
+      </div>
+
+      <div className="se-rise" style={riseDelay(2)}>
+        <GameLogCard kind="team" id={teamId} season={profile.season} onOpenPlayer={onOpenPlayer} />
+      </div>
 
       <AdvancedToggle open={advanced} onToggle={toggleAdvanced}
                       contents="Official NBA advanced stats, season by season · team overall, offense and defense, ranked against the league" />

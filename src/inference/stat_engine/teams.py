@@ -92,6 +92,9 @@ def team_full_profile(engine, team_id: str, season: str | None = None) -> dict |
         "team_abbrev": team_row.iloc[0]["team_abbrev"] if not team_row.empty else None,
         "def_rating": _clean(team_row.iloc[0]["def_rating"]) if not team_row.empty else None,
         "season": season,
+        # The roster's own season: the newest signed one between seasons,
+        # which can be newer than the numbers beside it.
+        "roster_season": signed["season"].iloc[0] if signed is not None and not signed.empty else season,
         "roster": sorted([
             {"player_id": r["player_id"], "name": r["name"], "position": _clean(r.get("position")),
              "off_rating": _clean(r.get("off_rating")), "def_rating_ours": _clean(r.get("def_rating_ours"))}

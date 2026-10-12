@@ -58,7 +58,7 @@ def signed_rosters(engine, season: str) -> pd.DataFrame | None:
     if not newest or newest <= season or (latest_shots and season < latest_shots):
         return None
     return pd.read_sql(
-        "SELECT player_id, team_id, name, position FROM players WHERE season = ? AND team_id IS NOT NULL",
+        "SELECT player_id, team_id, name, position, season FROM players WHERE season = ? AND team_id IS NOT NULL",
         engine, params=(newest,),
     )
 

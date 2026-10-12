@@ -918,7 +918,8 @@ export function GameLogCard({
                   marginBottom: 4,
                 }}
               >
-                BOX SCORE · {team.game.team}
+                BOX SCORE · {team.game.team} {team.game.home ? "VS" : "@"} {team.game.opponent} ·{" "}
+                {shortDate(team.game.date).toUpperCase()} — WHO PLAYED THIS GAME
               </div>
               <PlayersBox
                 players={team.players}

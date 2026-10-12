@@ -98,6 +98,8 @@ export type TeamProfile = {
   team_abbrev: string | null;
   def_rating: number | null;
   season: string;
+  /** The roster's season: between seasons, the newest signed one. */
+  roster_season?: string;
   roster: RosterEntry[];
 };
 
