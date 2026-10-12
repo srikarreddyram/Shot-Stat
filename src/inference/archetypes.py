@@ -161,6 +161,13 @@ def compute_traits(table: pd.DataFrame) -> pd.DataFrame:
         if "zone_fga_midrange" in out:
             out["midrange_fga_pg"] = pd.to_numeric(out["zone_fga_midrange"], errors="coerce") / games
 
+    # Assists against shots: the NBA's AST% (share of teammates' baskets he
+    # assisted while on the floor) over its USG% (share of team possessions
+    # he finished). Above 1, he sets up more of the offense than he uses.
+    if "adv_ast_pct" in out and "adv_usg_pct" in out:
+        usage = pd.to_numeric(out["adv_usg_pct"], errors="coerce")
+        out["ast_usage_ratio"] = pd.to_numeric(out["adv_ast_pct"], errors="coerce") / usage.where(usage > 0)
+
     def pctile_of(stat: str) -> pd.Series:
         if stat not in stat_pctile:
             if stat not in out.columns:
@@ -263,8 +270,9 @@ WING_POS = {"G", "G-F", "F-G", "F"}
 BIG_POS = {"F", "F-C", "C-F", "C"}
 # Forwards only, for Point Forward: a bare "F" is the one position string
 # that is neither a listed guard (Big Guard covers those) nor a listed big
-# (Point Center covers those).
-FORWARD_POS = frozenset({"F"})
+# (Point Center covers those) — plus "F-G", listed forward-first, when he
+# isn't running the offense like a guard (see _qualifies).
+FORWARD_POS = frozenset({"F", "F-G"})
 # A stricter big-man gate for archetypes whose NAME specifically claims
 # "Big" as in "traditional back-to-the-basket size" (Stretch Big) rather than
 # "any frontcourt player" (which BIG_POS above correctly covers for
@@ -288,6 +296,24 @@ TRUE_BIG_POS = frozenset({"F-C", "C-F", "C"})
 # every guard who is merely average-or-a-bit-above for the position.
 MIN_WING_HEIGHT_BARE_G = 76.0
 
+# Who the offense actually runs through, from the NBA's own AST% (official
+# advanced stats). The playmaking trait cannot say: it is a league
+# percentile, and the top 30% of a league that includes every center is
+# just "handles it a bit" — Jayson Tatum, Jaylen Brown and Scottie Barnes
+# (AST% ~25%) sat at the 90th percentile beside Shai Gilgeous-Alexander
+# (33%) and qualified as Big Guards. Among 2025-26's 385 rotation players
+# the median AST% is 13%:
+#   25%+ is the top 14% — the offense runs through him in his role;
+#   30%+ is the top 7%  — a lead ball-handler (Cunningham 43%, Giddey 41%,
+#                          Dončić 39%, Ball 38%, Castle 34%).
+PLAYMAKER_AST_PCT = 0.25
+LEAD_HANDLER_AST_PCT = 0.30
+# Pass-first, among those playmakers: assists outweighing his own share of
+# the offense by 1.5x, the top quarter of the 54 above (median 1.3).
+# McConnell, Giddey, both Nembhards, Tre Jones clear it; scorers who also
+# pass (Morant 1.47, Cunningham 1.45) do not.
+PASS_FIRST_RATIO = 1.5
+
 # The curated archetype set. Every "requires" trait threshold is a league
 # PERCENTILE (0.70 = better than 70% of the league on that trait), not a raw
 # stat threshold — this is what keeps the thresholds meaningful across
@@ -295,8 +321,14 @@ MIN_WING_HEIGHT_BARE_G = 76.0
 ARCHETYPES: list[ArchetypeDef] = [
     # ── Guards ──────────────────────────────────────────────────────────
     ArchetypeDef("pass_first_guard", "Pass-First Guard", "Guards",
-                 "Elite playmaking with a self-creation rate that stays modest — generates offense for teammates before himself.",
-                 requires=[("playmaking", 0.80), ("self_creation", -0.50)],
+                 "Runs the offense and sets up far more of it than he finishes — generates offense for teammates before himself.",
+                 # Was playmaking plus self-creation at or below the league
+                 # median, but every lead guard dribbles more than a league
+                 # that includes every center: one player in 2025-26 (Pelle
+                 # Larsson, AST% 16%) qualified. Pass-first is assists
+                 # against his own usage, among real playmakers.
+                 requires=[("playmaking", 0.80)],
+                 min_raw=(("adv_ast_pct", PLAYMAKER_AST_PCT), ("ast_usage_ratio", PASS_FIRST_RATIO)),
                  rank_traits=["playmaking", "ball_security"],
                  positions=GUARD_POS),
     ArchetypeDef("scoring_guard", "Scoring Guard", "Guards",
@@ -319,6 +351,11 @@ ARCHETYPES: list[ArchetypeDef] = [
     ArchetypeDef("big_guard", "Big Guard", "Guards",
                  "A primary ball-handler with a forward's frame — runs the offense and creates his own shot from 6'6\" or taller.",
                  requires=[("playmaking", 0.70), ("self_creation", 0.60)],
+                 # A LEAD ball-handler: the playmaking percentile alone let
+                 # big wings who handle a bit through (see LEAD_HANDLER_AST_PCT),
+                 # and the position can't sort them — Tatum, Barnes and
+                 # Dončić are all listed "F-G".
+                 min_raw=(("adv_ast_pct", LEAD_HANDLER_AST_PCT),),
                  rank_traits=["playmaking", "self_creation", "rebounding"],
                  positions=GUARD_POS, min_height_any=78.0),
     ArchetypeDef("rim_pressure_guard", "Rim-Pressure Guard", "Guards",
@@ -403,6 +440,10 @@ ARCHETYPES: list[ArchetypeDef] = [
     ArchetypeDef("point_forward", "Point Forward", "Wings",
                  "A forward the offense runs through — initiates, reads the floor and creates for others from the frontcourt.",
                  requires=[("playmaking", 0.75)],
+                 # The offense has to actually run through him: without it,
+                 # scoring forwards who pass a little (Kawhi Leonard, Kevin
+                 # Durant, Franz Wagner — AST% 17-20%) were Point Forwards.
+                 min_raw=(("adv_ast_pct", PLAYMAKER_AST_PCT),),
                  rank_traits=["playmaking", "passing_hub"],
                  positions=FORWARD_POS, min_height_any=78.0),
     ArchetypeDef("glue_guy", "Glue Guy", "Wings",
@@ -532,6 +573,23 @@ def _qualifies(row: pd.Series, arch: ArchetypeDef) -> bool:
         # gap quietly turn into a free pass instead of a hard "no".
         if position is None or position not in arch.positions:
             return False
+        # "F-G" is listed forward-first, and the listing can't tell Luka
+        # Dončić from Jayson Tatum or Scottie Barnes — the NBA lists all
+        # three as "F-G". How much of the offense runs through him can: an
+        # F-G with a lead ball-handler's AST% plays guard, any other plays
+        # forward. So a guard-only label (names "G", not "F") needs that
+        # AST% and a forward-only one rules it out; labels open to both
+        # (the Wing ones) don't ask. Before this, Tatum was a "Scoring
+        # Guard" and a "Big Guard".
+        if position == "F-G":
+            guard_only = "G" in arch.positions and "F" not in arch.positions
+            forward_only = "F" in arch.positions and "G" not in arch.positions
+            if guard_only or forward_only:
+                ast = row.get("adv_ast_pct")
+                handles = ast is not None and not (isinstance(ast, float) and np.isnan(ast)) \
+                    and ast >= LEAD_HANDLER_AST_PCT
+                if handles != guard_only:
+                    return False
         # A bare "G" (never a "G-F"/"F-G" combo, which already self-declares
         # wing/forward eligibility) additionally needs real wing size for a
         # Wing archetype — confirmed real bug: a 6'0" pure point guard (Aaron

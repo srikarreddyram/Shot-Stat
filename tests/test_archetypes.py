@@ -437,17 +437,63 @@ def test_wing_labels_never_go_to_centers():
 
 def test_big_guard_is_a_ball_handler_with_size():
     big_guard = arc.ARCHETYPE_BY_KEY["big_guard"]
-    handler = dict(trait_playmaking=0.90, trait_self_creation=0.90)
+    handler = dict(trait_playmaking=0.90, trait_self_creation=0.90, adv_ast_pct=0.39)
     assert arc._qualifies(_row(position="F-G", height=80.0, **handler), big_guard)   # Luka Dončić
     assert not arc._qualifies(_row(position="G", height=74.0, **handler), big_guard)  # a 6'2" lead guard
     assert not arc._qualifies(_row(position="C", height=83.0, **handler), big_guard)  # a passing center
 
 
+def test_a_big_wing_who_handles_a_bit_is_not_a_big_guard():
+    """2025-26: Tatum, Jaylen Brown and Barnes sat at the 90th percentile in
+    playmaking beside SGA, and are listed F-G like Dončić. Only the NBA's AST%
+    (25% against 33%+) tells a wing who handles from a lead ball-handler."""
+    big_guard = arc.ARCHETYPE_BY_KEY["big_guard"]
+    tatum = _row(position="F-G", height=80.0, trait_playmaking=0.90, trait_self_creation=0.84, adv_ast_pct=0.246)
+    assert not arc._qualifies(tatum, big_guard)
+    assert not arc._qualifies(tatum.drop("adv_ast_pct"), big_guard)  # no official stats: no label
+
+
+def test_pass_first_guard_sets_up_more_than_he_uses():
+    pass_first = arc.ARCHETYPE_BY_KEY["pass_first_guard"]
+    base = dict(position="G", height=73.0, trait_playmaking=0.94)
+    # McConnell: AST% 47% on 23% usage — and he dribbles a lot, which the
+    # old self-creation gate held against him.
+    assert arc._qualifies(_row(**base, trait_self_creation=0.97, adv_ast_pct=0.47, ast_usage_ratio=2.07), pass_first)
+    # Morant: a playmaker, but a scorer first.
+    assert not arc._qualifies(_row(**base, adv_ast_pct=0.45, ast_usage_ratio=1.47), pass_first)
+    # Pelle Larsson, 2025-26's only Pass-First Guard before: a connector, AST% 16%.
+    assert not arc._qualifies(_row(**base, adv_ast_pct=0.16, ast_usage_ratio=0.99), pass_first)
+
+
 def test_point_forward_is_a_playmaking_forward():
     point_forward = arc.ARCHETYPE_BY_KEY["point_forward"]
-    assert arc._qualifies(_row(position="F", height=81.0, trait_playmaking=0.90), point_forward)  # LeBron
-    assert not arc._qualifies(_row(position="G", height=81.0, trait_playmaking=0.90), point_forward)
-    assert not arc._qualifies(_row(position="C", height=83.0, trait_playmaking=0.90), point_forward)
+    lebron = dict(height=81.0, trait_playmaking=0.90, adv_ast_pct=0.34)
+    assert arc._qualifies(_row(position="F", **lebron), point_forward)
+    assert not arc._qualifies(_row(position="G", **lebron), point_forward)
+    assert not arc._qualifies(_row(position="C", height=83.0, trait_playmaking=0.90, adv_ast_pct=0.34), point_forward)
+    # A scoring forward who passes a little (Kevin Durant, AST% 20%).
+    assert not arc._qualifies(_row(position="F", height=83.0, trait_playmaking=0.88, adv_ast_pct=0.20), point_forward)
+
+
+def test_a_forward_first_listing_plays_guard_only_when_he_runs_the_offense():
+    """Dončić, Tatum and Barnes are all listed "F-G"; AST% decides which half
+    of the listing each one plays."""
+    scoring_guard = arc.ARCHETYPE_BY_KEY["scoring_guard"]
+    point_forward = arc.ARCHETYPE_BY_KEY["point_forward"]
+    creator = dict(position="F-G", height=80.0, trait_self_creation=0.90, trait_playmaking=0.90)
+    luka, tatum, barnes = (_row(**creator, adv_ast_pct=a) for a in (0.39, 0.246, 0.255))
+    assert arc._qualifies(luka, scoring_guard) and not arc._qualifies(luka, point_forward)
+    assert not arc._qualifies(tatum, scoring_guard)
+    assert arc._qualifies(barnes, point_forward) and not arc._qualifies(barnes, scoring_guard)
+    # A listed guard-first combo is still a guard, whatever his AST%.
+    assert arc._qualifies(_row(**{**creator, "position": "G-F"}, adv_ast_pct=0.20), scoring_guard)
+
+
+def test_assists_against_usage_is_derived_from_official_stats():
+    table = pd.DataFrame({"adv_ast_pct": [0.47, 0.20], "adv_usg_pct": [0.235, 0.0]})
+    out = arc.compute_traits(table)
+    assert out["ast_usage_ratio"].iloc[0] == pytest.approx(2.0)
+    assert np.isnan(out["ast_usage_ratio"].iloc[1])  # no usage: undefined, not infinite
 
 
 def test_point_of_attack_defender_is_a_perimeter_size():
