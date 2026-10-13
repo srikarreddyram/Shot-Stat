@@ -22,6 +22,7 @@ import sys
 import time
 from pathlib import Path
 
+import pandas as pd
 from nba_api.stats.endpoints import commonteamroster
 from nba_api.stats.static import teams as nba_teams_static
 from sqlalchemy import update
@@ -34,10 +35,13 @@ from src.db.database import get_engine, get_session_factory
 from src.db.models import Player
 
 
-def _normalize_position(pos: str) -> str | None:
-    if not pos or not pos.strip():
+def _normalize_position(pos) -> str | None:
+    # A missing position arrives as None or NaN; str() of either is a truthy
+    # "None"/"nan", which went into the table as a position (a new signing
+    # showed "None" on his team's roster).
+    if pos is None or pd.isna(pos) or not str(pos).strip() or str(pos).strip() in ("None", "nan"):
         return None
-    pos = pos.strip()
+    pos = str(pos).strip()
     position_map = {
         "Guard": "G", "Point Guard": "PG", "Shooting Guard": "SG",
         "Forward": "F", "Small Forward": "SF", "Power Forward": "PF",
@@ -115,7 +119,7 @@ def ingest_current_rosters(seasons: list[str]):
                     "player_id": str(row["PLAYER_ID"]),
                     "season": season,
                     "name": row["PLAYER"],
-                    "position": _normalize_position(str(row.get("POSITION", ""))),
+                    "position": _normalize_position(row.get("POSITION")),
                     "team_id": str(team_id),
                 })
 

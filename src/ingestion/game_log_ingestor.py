@@ -2,15 +2,16 @@
 Game Log Ingestor — every player's and every team's box score for every game.
 
 Uses LeagueGameLog in player and team mode: ONE request per season per
-season type per mode returns the whole league, so the full 2016-17 onward
-history is ~40 requests. Feeds the season-by-season averages on player and
+season type per mode returns the whole league, so every season the project
+has shots for (2010-11 on) is ~64 requests. (It used to stop at 2016-17,
+which left six seasons of shots with no box scores beside them.) Feeds the season-by-season averages on player and
 team profiles (src/inference/season_averages.py).
 
 Idempotent: rows are upserted, so re-running for the current season simply
 picks up games played since the last run.
 
 Usage:
-    python -m src.ingestion.game_log_ingestor                 # 2016-17 onward
+    python -m src.ingestion.game_log_ingestor                 # every season, 2010-11 on
     python -m src.ingestion.game_log_ingestor --season 2025-26
 """
 import sys
@@ -98,5 +99,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Ingest per-game player and team box scores (LeagueGameLog).")
     parser.add_argument("--season", type=str, default=None)
     args = parser.parse_args()
-    all_seasons = [s for s in config.ALL_SEASONS if s >= "2016-17"]
-    ingest_game_logs([args.season] if args.season else all_seasons)
+    ingest_game_logs([args.season] if args.season else list(config.ALL_SEASONS))

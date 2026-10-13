@@ -31,9 +31,10 @@ import {
 // the box score set against the season average and every shot of the game
 // replayed on the court. A team's game also gets both teams' totals side by
 // side and its players' lines. Data: src/inference/game_logs.py (box scores
-// from 2016-17 on; a game's shots are exactly its box score's field goals).
+// from 2010-11 on, like the shots; a game's shots are exactly its box
+// score's field goals).
 
-const FIRST_LOGGED_SEASON = "2016-17";
+const FIRST_LOGGED_SEASON = "2010-11";
 /** Below this many games "season high" means little: in a four-game playoff
  *  run most numbers are one. */
 const MIN_GAMES_FOR_HIGHS = 5;
@@ -775,7 +776,7 @@ export function GameLogCard({
     body = (
       <div style={quiet}>
         {season < FIRST_LOGGED_SEASON
-          ? "GAME LOGS START IN 2016-17"
+          ? "GAME LOGS START IN 2010-11"
           : type === "playoffs"
             ? "NO PLAYOFF GAMES THIS SEASON"
             : "NO GAMES THIS SEASON"}

@@ -1,6 +1,6 @@
 // Game-by-game box scores for the Stat Engine profiles, and any one game
 // opened up with every shot of it (src/inference/game_logs.py — box scores
-// from 2016-17 on). Drawn by components/stat-engine/GameLog.tsx.
+// from 2010-11 on). Drawn by components/stat-engine/GameLog.tsx.
 
 export type SeasonType = "regular" | "playoffs";
 

@@ -4,7 +4,7 @@ score for each, and any one game opened up — its box score against the
 season average, and every shot of it for the shot replay.
 
 Box scores come from player_game_logs / team_game_logs (LeagueGameLog,
-2016-17 onward — src/ingestion/game_log_ingestor.py) and the shots from the
+2010-11 onward, like the shots — src/ingestion/game_log_ingestor.py) and the shots from the
 shots table; the two share the NBA's game_id, and a player's FGA in a game's
 box score is exactly the number of shots they took in it.
 """

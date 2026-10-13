@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from src.db.models import Base, Player
-from src.ingestion.current_roster_ingestor import replace_team_roster
+from src.ingestion.current_roster_ingestor import _normalize_position, replace_team_roster
 
 SEASON = "2026-27"
 
@@ -37,3 +37,9 @@ def test_a_fetched_roster_replaces_the_stored_one():
         assert (_team_of(s, "A"), _team_of(s, "D"), _team_of(s, "B")) == ("1", "1", None)
         assert _team_of(s, "C") == "2"                 # another team's roster is untouched
         assert _team_of(s, "A", "2025-26") == "1"      # and so is last season
+
+
+def test_a_missing_position_is_stored_as_none_not_the_text_none():
+    for missing in (None, float("nan"), "", "  ", "None", "nan"):
+        assert _normalize_position(missing) is None
+    assert _normalize_position("Forward-Guard") == "F-G"

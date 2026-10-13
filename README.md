@@ -99,7 +99,7 @@ Under it, the **game log**: every game of the season with its full box score,
 newest first, each season high picked out. Pick a game and it opens above the
 list: the box score against the season average, that game's shots replayed
 quarter by quarter, and each zone's shooting against the season's. A game's shots
-are exactly its box score's field goals (box scores go back to 2016-17).
+are exactly its box score's field goals (box scores go back to 2010-11, like the shots).
 
 ![Game log](docs/screenshots/11-game-log.png)
 
@@ -266,7 +266,7 @@ python scripts/refresh_season.py
 ```
 
 `./scripts/dev.sh` starts the FastAPI backend and the React frontend on fresh
-ports, wires them together, and prints the URLs. Tests: `pytest` (321 tests;
+ports, wires them together, and prints the URLs. Tests: `pytest` (322 tests;
 `pytest -m "not slow"` skips the ones that need trained models and the full
 database). See [`COMMANDS.md`](COMMANDS.md) for every ingestion step, ablation
 flag and evaluation tool.
