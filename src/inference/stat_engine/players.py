@@ -377,7 +377,9 @@ def player_full_profile(engine, player_id: str, season: str | None = None) -> di
     return {
         "player_id": str(player_id),
         "name": row.get("name"),
-        "team_id": row.get("team_id"),
+        # A player on no current roster has no team: NaN in the table, None
+        # here. Left raw, it failed the whole response for 101 players.
+        "team_id": _clean(row.get("team_id")),
         "season": row.get("season"),
         "available_seasons": seasons,
         "sections": sections,

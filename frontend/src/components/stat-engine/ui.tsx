@@ -530,13 +530,17 @@ export function EmptyState({ children }: { children: ReactNode }) {
 }
 
 export function ErrorState({ message }: { message: string }) {
+  // "Failed to fetch" is the browser saying nothing came back; anything
+  // else ("engine returned 500") means the engine is up and hit an error.
+  const unreachable = /failed to fetch|networkerror|load failed/i.test(message);
   return (
     <Card accent={C.red} style={{ padding: "16px 20px", marginBottom: 16 }}>
       <div style={{ fontFamily: F.body, fontWeight: 600, fontSize: 14, color: C.text }}>
-        The engine didn't answer
+        {unreachable ? "The engine didn't answer" : "The engine hit an error"}
       </div>
       <div style={{ fontFamily: F.mono, fontSize: 11.5, color: C.muted, marginTop: 5, lineHeight: 1.6 }}>
-        {message} — check that ./scripts/dev.sh is still running.
+        {message}
+        {unreachable ? " — check that ./scripts/dev.sh is still running." : " — the API's terminal has the details."}
       </div>
     </Card>
   );

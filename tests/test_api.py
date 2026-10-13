@@ -287,3 +287,26 @@ def test_player_headshot_caches_each_size_separately(client, tmp_path, monkeypat
 
     client.get("/player/2544/headshot?size=small")
     assert len(urls) == 2  # served from disk
+
+
+def test_a_nan_in_a_response_is_sent_as_null():
+    """JSON has no NaN; one in any field used to fail the whole response (a
+    released player's NaN team took down 101 player profiles)."""
+    import json
+    body = json.loads(api_mod.SafeJSONResponse({"team_id": float("nan"), "rows": [1.5, float("inf")]}).body)
+    assert body == {"team_id": None, "rows": [1.5, None]}
+
+
+def test_a_route_error_is_a_json_500_the_browser_can_read(client, monkeypatch):
+    """Inside the CORS middleware, so the browser sees "engine returned 500"
+    rather than "Failed to fetch" (which reads as "the server is down")."""
+    import src.inference.stat_engine as se
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(se, "player_full_profile", boom)
+    r = client.get("/stats/player/P1", headers={"Origin": "http://localhost:5173"})
+    assert r.status_code == 500
+    assert "RuntimeError" in r.json()["detail"]
+    assert r.headers.get("access-control-allow-origin")

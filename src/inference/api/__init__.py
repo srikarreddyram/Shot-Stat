@@ -29,13 +29,17 @@ some inner `state.py` the tests would need to learn about instead.
 Usage:
     uvicorn src.inference.api:app --reload --port 8000
 """
+import json
+import math
 import sys
+import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import requests  # noqa: F401  (re-exported: tests monkeypatch api_mod.requests.get)
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 # Load-bearing for `uvicorn src.inference.api:app` invoked directly (not via
@@ -109,12 +113,57 @@ async def lifespan(app: FastAPI):
 
 
 # ── App setup ────────────────────────────────────────────────────────────────
+def _finite(value):
+    """NaN and infinity -> None, all the way down."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(v) for v in value]
+    return value
+
+
+class SafeJSONResponse(JSONResponse):
+    """JSON in which a missing number that slipped through as NaN is null,
+    rather than a failed response: JSON has no NaN, so one in any field
+    failed the whole page (a released player's NaN team took down 101
+    player profiles). The NaN is still reported, so the bug behind it
+    isn't hidden."""
+
+    def render(self, content) -> bytes:
+        try:
+            return json.dumps(content, ensure_ascii=False, allow_nan=False,
+                              separators=(",", ":")).encode("utf-8")
+        except ValueError:
+            print("  ⚠ NaN/inf in a response, sent as null")
+            return json.dumps(_finite(content), ensure_ascii=False, allow_nan=False,
+                              separators=(",", ":")).encode("utf-8")
+
+
 app = FastAPI(
     title="NBA Shot Quality Engine",
     description="Predicts make probability and recommends optimal shot locations based on player + defender + game state.",
     version="1.0.0",
     lifespan=lifespan,
+    default_response_class=SafeJSONResponse,
 )
+
+
+# An unhandled error inside a route becomes a JSON 500 HERE, inside the
+# CORS middleware (added below, so it wraps this one), and so carries the
+# CORS headers. Left to the server's own last-resort handler, outside CORS,
+# the browser couldn't read the 500 and reported "Failed to fetch", which
+# reads as "the server is down".
+@app.middleware("http")
+async def errors_as_json(request: Request, call_next):
+    try:
+        return await call_next(request)
+    except Exception as e:
+        traceback.print_exc()
+        return JSONResponse({"detail": f"Internal error ({type(e).__name__}) on {request.url.path}"},
+                            status_code=500)
+
 
 # CORS — allow the frontend to call the API
 app.add_middleware(

@@ -633,3 +633,8 @@ def test_between_seasons_rosters_are_the_signed_ones(engine):
     roster = {p["player_id"]: p for p in se.team_full_profile(engine, "T1", "2024-25")["roster"]}
     assert set(roster) == {"STAYS", "TRADED", "ROOKIE"}
     assert roster["ROOKIE"].get("no_stats") and not roster["STAYS"].get("no_stats")
+    # The released player's profile: no team, sent as null (it was a NaN,
+    # which failed the profile of every released player).
+    released = se.player_full_profile(engine, "RELEASED", "2024-25")
+    assert released["team_id"] is None
+    json.dumps(released, allow_nan=False)
