@@ -103,6 +103,8 @@ def plan(season: str, model: str = DEFAULT_MODEL) -> list[Step]:
              "src.ingestion.career_stats_backfill"),
         Step("game_logs", "box scores, for season averages",
              "src.ingestion.game_log_ingestor", ("--season", s)),
+        Step("career_years", "every player's first and last NBA season (one request)",
+             "src.ingestion.career_years_ingestor"),
         Step("advanced_stats", "the NBA's own advanced stats: usage, ratings, PIE",
              "src.ingestion.advanced_stats_ingestor", ("--seasons", s)),
         Step("comparable", "comparable-shots index, now including this season",
@@ -113,7 +115,7 @@ def plan(season: str, model: str = DEFAULT_MODEL) -> list[Step]:
 # Steps with work to do before a season's first game: the schema, the game
 # list itself (to find out), and who is on which roster — trades, signings,
 # rookies — with the new players' measurements.
-PRESEASON_STEPS = ("schema", "games", "rosters", "physicals")
+PRESEASON_STEPS = ("schema", "games", "rosters", "physicals", "career_years")
 
 
 def preseason(steps: list[Step]) -> tuple[list[Step], list[Step]]:

@@ -8,6 +8,7 @@ import {
 } from "../components/stat-engine/Visuals";
 import { ShotMapCard, ShotMapGallery, TeamShotMapCard } from "../components/stat-engine/ShotMap";
 import { GameLogCard } from "../components/stat-engine/GameLog";
+import { FormerPlayers } from "../components/stat-engine/FormerPlayers";
 import { NewSeasonBanner, SeasonStatus } from "../components/stat-engine/NewSeasonBanner";
 import { RadarChart, RADAR_W } from "../components/stat-engine/ComparePlayers";
 import {
@@ -112,7 +113,7 @@ const TABLE_CSS = `
 .se-scroll::-webkit-scrollbar-track { background: transparent; }
 `;
 
-type Mode = "players" | "teams" | "compare";
+type Mode = "players" | "teams" | "compare" | "former";
 
 function StatEnginePage() {
   const [mode, setMode] = useState<Mode>("players");
@@ -130,7 +131,8 @@ function StatEnginePage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [selected, setSelected] = useState<{ kind: "player" | "team"; id: string } | null>(null);
+  // `season`: open a player's profile at it (a former player, at his last).
+  const [selected, setSelected] = useState<{ kind: "player" | "team"; id: string; season?: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -217,6 +219,7 @@ function StatEnginePage() {
             selected.kind === "player" ? (
               <PlayerProfileView
                 playerId={selected.id}
+                initialSeason={selected.season}
                 leagueRows={playerRows}
                 leagueColumns={playerCols}
                 teamNames={teamNames}
@@ -246,11 +249,14 @@ function StatEnginePage() {
                     { value: "players", label: "PLAYERS" },
                     { value: "teams", label: "TEAMS" },
                     { value: "compare", label: "COMPARE" },
+                    { value: "former", label: "LEGENDS & FORMER" },
                   ]}
                 />
-                <div style={{ ...NUM, fontSize: 10, color: C.muted, letterSpacing: "0.2em" }}>
-                  {mode === "teams" ? `${teamRows.length} TEAMS` : `${playerRows.length} PLAYERS`}
-                </div>
+                {mode !== "former" && (
+                  <div style={{ ...NUM, fontSize: 10, color: C.muted, letterSpacing: "0.2em" }}>
+                    {mode === "teams" ? `${teamRows.length} TEAMS` : `${playerRows.length} PLAYERS`}
+                  </div>
+                )}
               </div>
 
               {mode === "players" && (
@@ -268,6 +274,12 @@ function StatEnginePage() {
                   columns={teamCols}
                   rows={teamRows}
                   onOpen={(id) => setSelected({ kind: "team", id })}
+                />
+              )}
+              {mode === "former" && (
+                <FormerPlayers
+                  teamNames={teamNames}
+                  onOpen={(id, s) => setSelected({ kind: "player", id, season: s })}
                 />
               )}
               {mode === "compare" && (
@@ -681,8 +693,10 @@ function findStat(profile: PlayerProfile, key: string): Stat | null {
   return null;
 }
 
-function PlayerProfileView({ playerId, leagueRows, leagueColumns, teamNames, onBack, onOpenTeam }: {
+function PlayerProfileView({ playerId, initialSeason, leagueRows, leagueColumns, teamNames, onBack, onOpenTeam }: {
   playerId: string;
+  /** Open at this season rather than the leaderboard's (a former player's last). */
+  initialSeason?: string;
   leagueRows: Row[];
   leagueColumns: Column[];
   teamNames: Map<string, string>;
@@ -703,8 +717,10 @@ function PlayerProfileView({ playerId, leagueRows, leagueColumns, teamNames, onB
   const [advanced, toggleAdvanced] = useAdvancedOpen();
 
   // Which season the profile shows; null is the leaderboard's own season.
-  const [season, setSeason] = useState<string | null>(null);
-  useEffect(() => { setSeason(null); }, [playerId]);
+  // Starts at initialSeason, not null: one render on the leaderboard's season
+  // asked for a former player at a season he never played (a 404).
+  const [season, setSeason] = useState<string | null>(initialSeason ?? null);
+  useEffect(() => { setSeason(initialSeason ?? null); }, [playerId, initialSeason]);
   const currentSeason = leagueRows.length ? String(leagueRows[0].season ?? "") : null;
   const pickedPast = season != null && season !== currentSeason;
   // A past season is ranked against THAT season's league, not this one's —

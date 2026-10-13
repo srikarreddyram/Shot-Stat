@@ -26,7 +26,7 @@ from .priors import PositionPrior
 from .matchups import Matchup
 from .ratings import PlayerTwoKRating
 from .play_type import PlayerPlayType
-from .game_logs import PlayerGameLog, TeamGameLog
+from .game_logs import PlayerCareerYears, PlayerGameLog, TeamGameLog
 from .advanced_stats import PlayerAdvancedStats, TeamAdvancedStats
 
 __all__ = [
@@ -38,7 +38,7 @@ __all__ = [
     "PlayerTrackingStats", "PlayerGameContest", "PlayerShotProfile",
     "PositionPrior",
     "Matchup",
-    "PlayerGameLog", "TeamGameLog",
+    "PlayerGameLog", "TeamGameLog", "PlayerCareerYears",
     "PlayerAdvancedStats", "TeamAdvancedStats",
     "PlayerTwoKRating",
     "PlayerPlayType",

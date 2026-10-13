@@ -84,3 +84,15 @@ class TeamGameLog(Base):
     plus_minus = Column(Float, nullable=True)
 
     __table_args__ = (Index("ix_tgl_team_season", "team_id", "season"),)
+
+
+class PlayerCareerYears(Base):
+    """Every player's first and last NBA season, as the start year (Carmelo
+    Anthony: 2003, 2021), from the NBA's player index (CommonAllPlayers, one
+    request). The box scores and shots start in 2010-11; this says whose
+    career began before them."""
+    __tablename__ = "player_career_years"
+
+    player_id = Column(String, primary_key=True)
+    from_year = Column(Integer, nullable=True)
+    to_year = Column(Integer, nullable=True)

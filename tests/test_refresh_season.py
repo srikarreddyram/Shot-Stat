@@ -46,7 +46,7 @@ def test_from_only_and_skip():
 
 def test_before_opening_night_only_rosters_refresh():
     kept, skipped = preseason(plan("2026-27"))
-    assert [st.name for st in kept] == ["schema", "games", "rosters", "physicals"]
+    assert [st.name for st in kept] == ["schema", "games", "rosters", "physicals", "career_years"]
     # Everything that reads games or shots waits for the first game.
     names = {st.name for st in skipped}
     assert {"shots", "pbp", "zone_stats", "game_logs", "comparable"} <= names

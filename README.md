@@ -113,6 +113,14 @@ lines, play-type and defense-by-category charts, and every tracking stat.
 
 ![More shot maps](docs/screenshots/09-shot-map-gallery.png)
 
+**Legends & former** lists everyone with data who isn't playing this season
+(Carmelo Anthony, Derrick Rose, Dirk Nowitzki: 1,300+ players), with career lines from
+the box scores and, from the NBA's player index, whose careers began before the data
+does (Kobe Bryant's six seasons here are his last six). Each opens as an ordinary
+profile at his last season, ranked against that season's league; the current
+leaderboards don't change. Players signed for next season who missed this one
+(injured all year) are listed apart.
+
 Team profiles follow the same split, with the team's shots and its opponents'
 on the shot map, a game log that opens each game into both teams' totals, the
 players' lines and either side's shots, and the team's **league rank in every
@@ -267,7 +275,7 @@ python scripts/refresh_season.py
 ```
 
 `./scripts/dev.sh` starts the FastAPI backend and the React frontend on fresh
-ports, wires them together, and prints the URLs. Tests: `pytest` (324 tests;
+ports, wires them together, and prints the URLs. Tests: `pytest` (328 tests;
 `pytest -m "not slow"` skips the ones that need trained models and the full
 database). See [`COMMANDS.md`](COMMANDS.md) for every ingestion step, ablation
 flag and evaluation tool.

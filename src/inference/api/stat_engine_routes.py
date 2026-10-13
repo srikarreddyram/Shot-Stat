@@ -46,6 +46,19 @@ def stat_engine_players(season: Optional[str] = None):
     }
 
 
+@router.get("/stats/former-players")
+def stat_engine_former_players():
+    """Legends and former players: everyone with data who isn't on the
+    current season, with a career line and the season to open them at. A
+    separate list, so the current leaderboards are untouched."""
+    if _state.db_engine is None:
+        raise HTTPException(status_code=503, detail="Database not loaded.")
+    from src.inference.former_players import former_players
+    from src.inference.seasons import stat_engine_season
+
+    return {"season": stat_engine_season(_state.db_engine), "players": former_players(_state.db_engine)}
+
+
 @router.get("/stats/player/{player_id}")
 def stat_engine_player(player_id: str, season: Optional[str] = None):
     """One player's full stat profile, organized into basic-to-advanced
