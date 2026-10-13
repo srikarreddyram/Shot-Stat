@@ -603,7 +603,10 @@ def warm_league_cache(engine) -> None:
 
 
 # ── Individual shots, for the animated shot chart ─────────────────────────
-MAX_SHOTS = 2500
+# Above every replay the page allows, so none of them is sampled: a player's
+# shot-by-shot covers up to three seasons (the most, Russell Westbrook's
+# 2016-19, is 5,101 shots) and a team's one (the most, 7,739).
+MAX_SHOTS = 8000
 
 
 def player_shots(engine, player_id: str, season: str, season_type: str = "regular",

@@ -37,44 +37,47 @@ function progressLabel(unit: ReplayUnit, at: number, of: number) {
   return at <= 4 ? `Q${at}` : at === 5 ? "OT" : `${at - 4}OT`;
 }
 
-function drawMark(ctx: CanvasRenderingContext2D, x: number, y: number, made: boolean) {
+/** `dot` sizes the marks (and balls, and strip text) independently of the
+ *  court: on a court drawn larger (ShotReplay's `scale`) they keep their
+ *  on-screen size, so the extra room goes between them. */
+function drawMark(ctx: CanvasRenderingContext2D, x: number, y: number, made: boolean, dot = 1) {
   if (made) {
     ctx.beginPath();
-    ctx.arc(x, y, 2.6, 0, Math.PI * 2);
+    ctx.arc(x, y, 2.6 * dot, 0, Math.PI * 2);
     ctx.fillStyle = MADE;
     ctx.fill();
-    ctx.lineWidth = 0.8;
+    ctx.lineWidth = 0.8 * dot;
     ctx.strokeStyle = "rgba(255,255,255,0.75)";
     ctx.stroke();
   } else {
-    const r = 2.3;
+    const r = 2.3 * dot;
     ctx.beginPath();
     ctx.moveTo(x - r, y - r);
     ctx.lineTo(x + r, y + r);
     ctx.moveTo(x + r, y - r);
     ctx.lineTo(x - r, y + r);
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.5 * dot;
     ctx.strokeStyle = MISSED;
     ctx.stroke();
   }
 }
 
-function drawBall(ctx: CanvasRenderingContext2D, ox: number, oy: number, p: number) {
+function drawBall(ctx: CanvasRenderingContext2D, ox: number, oy: number, p: number, dot = 1) {
   // Along the floor from the spot to the rim, with height as an arc.
   const gx = ox + (HOOP_X - ox) * p;
   const gy = oy + (HOOP_Y - oy) * p;
   const dist = Math.hypot(HOOP_X - ox, HOOP_Y - oy);
   const h = (18 + dist * 0.22) * 4 * p * (1 - p);
   ctx.beginPath();
-  ctx.ellipse(gx, gy, 3.2, 1.6, 0, 0, Math.PI * 2);
+  ctx.ellipse(gx, gy, 3.2 * dot, 1.6 * dot, 0, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(40, 22, 8, 0.22)";
   ctx.fill();
-  const r = 3.2 + h * 0.035;
+  const r = (3.2 + h * 0.035) * dot;
   ctx.beginPath();
   ctx.arc(gx, gy - h, r, 0, Math.PI * 2);
   ctx.fillStyle = BALL;
   ctx.fill();
-  ctx.lineWidth = 0.8;
+  ctx.lineWidth = 0.8 * dot;
   ctx.strokeStyle = BALL_EDGE;
   ctx.stroke();
 }
@@ -84,20 +87,22 @@ function drawStrip(
   made: number,
   taken: number,
   progress: string,
-  thinned: boolean,
+  /** The full count when the replay draws an even sample of it. */
+  sampleOf: number | null,
   filter: ShotFilter,
+  dot = 1,
 ) {
   const y = COURT_AREA_H;
   ctx.fillStyle = LEGEND_BG;
   ctx.fillRect(0, y, COURT_CW, LEGEND_H);
-  ctx.font = "9px JetBrains Mono, monospace";
+  ctx.font = `${9 * dot}px JetBrains Mono, monospace`;
   ctx.textBaseline = "middle";
   const mid = y + LEGEND_H / 2;
-  drawMark(ctx, 16, mid, true);
+  drawMark(ctx, 16, mid, true, dot);
   ctx.fillStyle = "#9BA8A0";
   ctx.textAlign = "left";
   ctx.fillText("MADE", 24, mid);
-  drawMark(ctx, 64, mid, false);
+  drawMark(ctx, 64, mid, false, dot);
   ctx.fillStyle = "#9BA8A0";
   ctx.fillText("MISSED", 72, mid);
   ctx.textAlign = "center";
@@ -112,7 +117,16 @@ function drawStrip(
     filter === "all"
       ? `${made}/${taken}${pct}`
       : `${taken} ${filter === "made" ? "makes" : "misses"}`;
-  ctx.fillText(`${tally}${thinned ? "*" : ""}`, COURT_CW - 12, mid);
+  if (sampleOf == null) {
+    ctx.fillText(tally, COURT_CW - 12, mid);
+    return;
+  }
+  // A sample says so in words: a lone asterisk after "1317/2492" read as
+  // "2,492 shots in sixteen seasons".
+  ctx.fillText(tally, COURT_CW - 12, mid - 6);
+  ctx.font = `${7.5 * dot}px JetBrains Mono, monospace`;
+  ctx.fillStyle = "#C9A84C";
+  ctx.fillText(`SAMPLE OF ${sampleOf.toLocaleString("en-US")}`, COURT_CW - 12, mid + 7);
 }
 
 export function ShotReplay({
@@ -123,6 +137,7 @@ export function ShotReplay({
   perShotMs = 7,
   replayToken = 0,
   showReplayButton = true,
+  scale = 1,
 }: {
   /** The shots' 4th field is the game number (unit "game") or the period. */
   data: Pick<ShotList, "shots" | "attempts" | "games">;
@@ -137,10 +152,16 @@ export function ShotReplay({
    *  button would). */
   replayToken?: number;
   showReplayButton?: boolean;
+  /** Draw the court this much larger (the profile's multi-season replay):
+   *  the floor grows, the marks don't. */
+  scale?: number;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [run, setRun] = useState(0);
   const ch = COURT_AREA_H + LEGEND_H;
+  // The default court shows a 400-unit canvas about 460px wide: keep marks
+  // that size on screen at any scale.
+  const dot = scale > 1 ? 1.15 / scale : 1;
 
   useEffect(() => {
     const ctx = ref.current?.getContext("2d");
@@ -148,30 +169,33 @@ export function ShotReplay({
 
     // The floor never changes during a replay: draw it once.
     const court = document.createElement("canvas");
-    court.width = COURT_CW;
-    court.height = COURT_AREA_H;
+    court.width = COURT_CW * scale;
+    court.height = COURT_AREA_H * scale;
     const courtCtx = court.getContext("2d")!;
+    courtCtx.setTransform(scale, 0, 0, scale, 0, 0);
     drawHardwood(courtCtx, COURT_AREA_H);
     drawCourtLines(courtCtx);
     // Landed shots accumulate on their own layer, so a frame costs two
     // image copies plus the balls in the air, not a redraw of every mark.
     const marks = document.createElement("canvas");
-    marks.width = COURT_CW;
-    marks.height = COURT_AREA_H;
+    marks.width = COURT_CW * scale;
+    marks.height = COURT_AREA_H * scale;
     const marksCtx = marks.getContext("2d")!;
+    marksCtx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
     const shots = data.shots
       .filter(([, , made]) => filter === "all" || (filter === "made" ? made === 1 : made === 0))
       .map(([x, y, made, game]) => ({ ...courtToCanvas(x, y), made: made === 1, game }))
       .filter((s) => s.y >= 0 && s.y <= COURT_AREA_H);
     const n = shots.length;
-    const thinned = data.shots.length < data.attempts;
+    const sampleOf = data.shots.length < data.attempts ? data.attempts : null;
 
     const paint = (landed: number, made: number, game: number) => {
       ctx.clearRect(0, 0, COURT_CW, ch);
-      ctx.drawImage(court, 0, 0);
-      ctx.drawImage(marks, 0, 0);
-      drawStrip(ctx, made, landed, progressLabel(unit, game, data.games), thinned, filter);
+      ctx.drawImage(court, 0, 0, COURT_CW, COURT_AREA_H);
+      ctx.drawImage(marks, 0, 0, COURT_CW, COURT_AREA_H);
+      drawStrip(ctx, made, landed, progressLabel(unit, game, data.games), sampleOf, filter, dot);
     };
 
     const reduce =
@@ -180,7 +204,7 @@ export function ShotReplay({
     if (reduce || n === 0) {
       let made = 0;
       for (const s of shots) {
-        drawMark(marksCtx, s.x, s.y, s.made);
+        drawMark(marksCtx, s.x, s.y, s.made, dot);
         made += s.made ? 1 : 0;
       }
       paint(n, made, n ? shots[n - 1].game : 0);
@@ -201,7 +225,7 @@ export function ShotReplay({
       const t = now - start;
       while (landed < n && t >= landed * step + FLIGHT_MS) {
         const s = shots[landed];
-        drawMark(marksCtx, s.x, s.y, s.made);
+        drawMark(marksCtx, s.x, s.y, s.made, dot);
         pulses.push({ t: landed * step + FLIGHT_MS, made: s.made });
         made += s.made ? 1 : 0;
         game = s.game;
@@ -209,7 +233,7 @@ export function ShotReplay({
       }
       paint(landed, made, game);
       for (let i = landed; i < n && i * step <= t; i++) {
-        drawBall(ctx, shots[i].x, shots[i].y, Math.min(1, (t - i * step) / FLIGHT_MS));
+        drawBall(ctx, shots[i].x, shots[i].y, Math.min(1, (t - i * step) / FLIGHT_MS), dot);
       }
       // A ring at the rim as each ball arrives: green through, red off.
       while (pulses.length && t - pulses[0].t > 320) pulses.shift();
@@ -227,14 +251,14 @@ export function ShotReplay({
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [data, filter, run, ch, unit, perShotMs, replayToken]);
+  }, [data, filter, run, ch, unit, perShotMs, replayToken, scale, dot]);
 
   return (
     <div style={{ position: "relative" }}>
       <canvas
         ref={ref}
-        width={COURT_CW}
-        height={ch}
+        width={COURT_CW * scale}
+        height={ch * scale}
         role="img"
         aria-label={label}
         style={{ width: "100%", height: "auto", display: "block", borderRadius: 4 }}

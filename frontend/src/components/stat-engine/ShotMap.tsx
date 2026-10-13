@@ -497,6 +497,16 @@ function SeasonRangeControl({
 // ── One shot map, with its controls (basic view) ────────────────────────────
 type SeasonSpan = { from: string; to: string };
 
+/** The replay's cap (shot_maps.MAX_SHOTS): past it, an even sample. The
+ *  season limits below keep every replay the page offers under it. */
+const MAX_REPLAY = 8000;
+/** The shot-by-shot court, drawn this much larger than the other views. */
+const REPLAY_SCALE = 1.6;
+const SEASON_WORDS = ["", "one season", "two seasons", "three seasons"];
+
+const seasonCount = (r: SeasonSpan) => Number(r.to.slice(0, 4)) - Number(r.from.slice(0, 4)) + 1;
+const seasonName = (year: number) => `${year}-${String(year + 1).slice(-2)}`;
+
 const COMPARE_CAPTION =
   "Then against now: each range's map side by side, and below them where the shots moved — orange where more of them come from now, blue where fewer. A spot only colours once its change is bigger than chance, so small ranges show little.";
 
@@ -594,6 +604,7 @@ function ShotMapPanel({
   preferredSeason,
   rankSeason,
   changePathFor,
+  maxReplaySeasons = 3,
 }: {
   title: string;
   pathFor: (range: Range) => string;
@@ -618,6 +629,10 @@ function ShotMapPanel({
   /** Where the change between two ranges comes from; without it the card
    *  offers no compare mode. */
   changePathFor?: (then: SeasonSpan, now: Range) => string;
+  /** How many seasons the shot-by-shot replay takes at once: more and the
+   *  dots bury the floor. Three for a player (5,101 shots at most); one for
+   *  a team, which takes some 7,000 a season. */
+  maxReplaySeasons?: number;
 }) {
   const [mode, setMode] = useViewMode(defaultMode);
   const [metric, setMetric] = useState<ShotMetric>(shotsPathFor ? "shots" : "frequency");
@@ -634,6 +649,34 @@ function ShotMapPanel({
     data.seasons.length === 1 &&
     data.seasons[0] === rankSeason;
   const ranks = ranked ? distributions : undefined;
+
+  // ── The replay's season limit, kept in the open ───────────────────────
+  const [replayNote, setReplayNote] = useState<string | null>(null);
+  const limit = SEASON_WORDS[maxReplaySeasons] ?? `${maxReplaySeasons} seasons`;
+  // Widening the range past it while on SHOTS: show WHERE (every shot,
+  // as a density) and say why.
+  const onRange = (r: Range) => {
+    setReplayNote(null);
+    if (metric === "shots" && seasonCount(r) > maxReplaySeasons) {
+      setMetric("frequency");
+      setReplayNote(
+        `Shot-by-shot shows up to ${limit} at a time, so ${rangeLabel([r.from, r.to])} is shown as where the shots came from, which uses every one.`,
+      );
+    }
+    setRange(r);
+  };
+  // Choosing SHOTS on a longer range: the latest seasons of it, said so.
+  const onMetric = (m: ShotMetric) => {
+    setReplayNote(null);
+    if (m === "shots" && range && seasons && seasonCount(range) > maxReplaySeasons) {
+      const from = snap(seasonName(Number(range.to.slice(0, 4)) - maxReplaySeasons + 1), seasons);
+      setRange({ ...range, from });
+      setReplayNote(
+        `Shot-by-shot shows up to ${limit} at a time, so it's showing the last of your range: ${rangeLabel([from, range.to])}.`,
+      );
+    }
+    setMetric(m);
+  };
 
   // ── Compare: THEN against NOW, two ranges on one card ─────────────────
   const [compare, setCompare] = useState(false);
@@ -681,7 +724,7 @@ function ShotMapPanel({
           {extra}
           <Segmented
             value={metric}
-            onChange={(v) => setMetric(v as ShotMetric)}
+            onChange={(v) => onMetric(v as ShotMetric)}
             options={[
               ...(shotsPathFor && !comparing ? [{ value: "shots", label: "SHOTS" }] : []),
               { value: "frequency", label: noun },
@@ -709,7 +752,7 @@ function ShotMapPanel({
             />
           )}
           {range && seasons && !comparing && (
-            <SeasonRangeControl seasons={seasons} range={range} onChange={setRange} />
+            <SeasonRangeControl seasons={seasons} range={range} onChange={onRange} />
           )}
         </div>
       </div>
@@ -736,6 +779,24 @@ function ShotMapPanel({
         style={{ fontSize: 11, color: C.faint, marginBottom: 12, lineHeight: 1.5, maxWidth: 780 }}
       >
         {comparing ? COMPARE_CAPTION : captions[metric]}
+        {!comparing && metric === "shots" && !replayNote && (
+          <> Shot-by-shot shows up to {limit} at a time; the other two views take any range.</>
+        )}
+        {replayNote && !comparing && <span style={{ color: C.gold }}> {replayNote}</span>}
+        {!comparing &&
+          metric === "shots" &&
+          shots.data &&
+          shots.data.shots.length < shots.data.attempts && (
+            <>
+              {" "}
+              Past {MAX_REPLAY.toLocaleString()} shots the floor fills up, so the replay draws an
+              even sample in order: {shots.data.shots.length.toLocaleString()} of{" "}
+              {data && data.attempts !== shots.data.attempts
+                ? `the ${shots.data.attempts.toLocaleString()} with a court location (${(data.attempts - shots.data.attempts).toLocaleString()} have none)`
+                : `these ${shots.data.attempts.toLocaleString()}`}
+              . The count here, the table and the other two views use every shot.
+            </>
+          )}
         {data && !comparing && (
           <span style={{ ...NUM, color: C.muted }}>
             {"  "}
@@ -769,12 +830,19 @@ function ShotMapPanel({
           className="se-rise"
           style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-start" }}
         >
-          <div style={{ flex: "1 1 340px", maxWidth: 460 }}>
+          <div
+            style={
+              metric === "shots"
+                ? { flex: "1 1 520px", maxWidth: COURT_CW * REPLAY_SCALE }
+                : { flex: "1 1 340px", maxWidth: 460 }
+            }
+          >
             {metric === "shots" ? (
               shots.data ? (
                 <ShotReplay
                   data={shots.data}
                   filter={filter}
+                  scale={REPLAY_SCALE}
                   label={`${title}: every shot, replayed in order`}
                 />
               ) : (
@@ -883,6 +951,7 @@ export function TeamShotMapCard({
     <ShotMapPanel
       seasons={available.data?.[side] ?? null}
       preferredSeason={season}
+      maxReplaySeasons={1}
       title={side === "offense" ? "Shot map — their shots" : "Shot map — opponents' shots"}
       noun={side === "offense" ? "WHERE THEY SHOOT" : "WHERE OPPONENTS SHOOT"}
       defaultMode={defaultMode}
@@ -906,7 +975,7 @@ export function TeamShotMapCard({
         side === "offense"
           ? {
               shots:
-                "Their season, shot by shot: each ball flies from its spot to the rim and leaves a green dot if it went in, a red cross if it didn't (a full season is thinned evenly to 2,500 shots).",
+                "Their shots, one by one: each ball flies from its spot to the rim and leaves a green dot if it went in, a red cross if it didn't.",
               frequency: "Where the team's shots came from — darker means more often.",
               vs_league: VS_LEAGUE_CAPTION(
                 "a team's thousands of shots mean the two barely differ.",
@@ -914,7 +983,7 @@ export function TeamShotMapCard({
             }
           : {
               shots:
-                "Every shot opponents took against them, replayed in order — green went in, red didn't (thinned evenly to 2,500 shots).",
+                "Every shot opponents took against them, replayed in order — green went in, red didn't.",
               frequency: "Where opponents shot from against them — darker means more often.",
               vs_league: VS_LEAGUE_CAPTION(
                 "for a defense, blue (opponents below league average) is good.",

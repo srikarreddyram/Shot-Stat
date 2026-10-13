@@ -78,7 +78,9 @@ match the NBA's own numbers), a shot map, and the bio and rating cards.
 
 The **shot map** opens on a replay of his season: every shot, in the order he took
 it, flies from its spot to the rim and leaves a green dot or a red cross, with a
-running game count and make rate.
+running game count and make rate. The replay takes up to three seasons at a time
+(one for a team, which takes some 7,000 shots a season) on a larger court, so the
+dots never become a blob; the density and FG%-vs-league views take any range.
 
 ![Shot replay](docs/screenshots/10-shot-replay.png)
 
