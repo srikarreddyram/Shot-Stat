@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import {
+  FetchState,
   ShotChange,
   ShotChangeZone,
   ShotGrid,
@@ -167,7 +168,7 @@ const LEGEND: Record<
     ticks: ["−6 PTS", "LEAGUE AVG", "+6 PTS"],
     ramp: DIVERGING_RAMP,
   },
-  change: { label: "VS LAST YR", ticks: ["FEWER", "SAME", "MORE"], ramp: DIVERGING_RAMP },
+  change: { label: "CHANGE", ticks: ["FEWER", "SAME", "MORE"], ramp: DIVERGING_RAMP },
 };
 
 function drawLegend(ctx: CanvasRenderingContext2D, kind: Paint["kind"]) {
@@ -362,33 +363,219 @@ const muted: React.CSSProperties = {
   textAlign: "center",
 };
 
-// ── One shot map, with its controls (basic view) ────────────────────────────
-type Range = { type: "regular" | "playoffs"; span: "1" | "3" };
+// ── Season range ────────────────────────────────────────────────────────────
+// Any season with data, on its own or clustered with others: FROM and TO
+// pickers over the seasons this player or team has shots in
+// (/stats/.../shot-seasons). A map over several seasons sums them, league
+// baseline included (shot_maps.py).
+type Range = { type: "regular" | "playoffs"; from: string; to: string };
+type ShotSeasons = { offense: string[]; defense: string[] };
 
-function seasonsLabel(data: { season: string; seasons: string[] }, type: Range["type"]) {
-  const range = data.seasons.length > 1 ? `${data.seasons[0]} to ${data.season}` : data.season;
-  return `${range} ${type === "playoffs" ? "playoffs" : "regular season"}`;
+const rangeQuery = (r: Range) => `season=${r.to}&start=${r.from}&season_type=${r.type}`;
+
+function rangeLabel(seasons: string[]) {
+  return seasons.length > 1
+    ? `${seasons[0]} to ${seasons[seasons.length - 1]}`
+    : (seasons[0] ?? "");
 }
 
-function RangeChips({ range, onChange }: { range: Range; onChange: (r: Range) => void }) {
+function seasonsLabel(data: { season: string; seasons: string[]; season_type: string }) {
+  return `${rangeLabel(data.seasons)} ${data.season_type === "playoffs" ? "playoffs" : "regular season"}`;
+}
+
+/** The first available season at or after `s`, else the newest. */
+function snap(s: string, seasons: string[]) {
+  return seasons.find((x) => x >= s) ?? seasons[seasons.length - 1];
+}
+
+/** A range over `seasons`. Opens on `preferred` (the profile's season, else
+ *  the newest available) and opens there again when `preferred` changes;
+ *  when only the available seasons change (OFFENSE to DEFENSE, whose data
+ *  starts in 2017-18) the reader's range is kept, pulled inside them. */
+function useSeasonRange(seasons: string[] | null, preferred: string) {
+  const [range, setRange] = useState<Range | null>(null);
+  const openedOn = useRef<string | null>(null);
+  useEffect(() => {
+    if (!seasons?.length) return;
+    const home = seasons.includes(preferred) ? preferred : seasons[seasons.length - 1];
+    const reopen = openedOn.current !== preferred;
+    openedOn.current = preferred;
+    setRange((r) => {
+      if (!r || reopen) return { type: r?.type ?? "regular", from: home, to: home };
+      const to = snap(r.to, seasons);
+      const from = snap(r.from, seasons);
+      return { ...r, from: from > to ? to : from, to };
+    });
+  }, [seasons, preferred]);
+  return [range, setRange] as const;
+}
+
+const SELECT_STYLE: React.CSSProperties = {
+  background: C.surface,
+  color: C.gold,
+  border: `1px solid ${C.edgeStrong}`,
+  borderRadius: 3,
+  padding: "5px 8px",
+  fontFamily: F.mono,
+  fontSize: 11,
+  letterSpacing: "0.08em",
+  cursor: "pointer",
+};
+
+function SeasonRangeControl({
+  seasons,
+  range,
+  onChange,
+  label,
+  withType = true,
+  withAll = true,
+}: {
+  seasons: string[];
+  range: Range;
+  onChange: (r: Range) => void;
+  /** THEN / NOW, in compare mode. */
+  label?: string;
+  withType?: boolean;
+  withAll?: boolean;
+}) {
+  const first = seasons[0];
+  const last = seasons[seasons.length - 1];
+  const prefix = label ? `${label.charAt(0)}${label.slice(1).toLowerCase()}: ` : "";
+  const picker = (label: string, value: string, set: (v: string) => void) => (
+    <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+      <span style={{ ...NUM, fontSize: 9, color: C.muted, letterSpacing: "0.22em" }}>{label}</span>
+      <select
+        value={value}
+        onChange={(e) => set(e.target.value)}
+        aria-label={`${prefix}${label === "FROM" ? "First season" : "Last season"}`}
+        style={SELECT_STYLE}
+      >
+        {seasons.map((x) => (
+          <option key={x} value={x}>
+            {x}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   return (
-    <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-      <Chips
-        value={range.span}
-        onChange={(v) => onChange({ ...range, span: v as Range["span"] })}
-        options={[
-          { value: "1", label: "This season" },
-          { value: "3", label: "Last 3 seasons" },
-        ]}
-      />
-      <Chips
-        value={range.type}
-        onChange={(v) => onChange({ ...range, type: v as Range["type"] })}
-        options={[
-          { value: "regular", label: "Regular season" },
-          { value: "playoffs", label: "Playoffs" },
-        ]}
-      />
+    <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+      {label && (
+        <span
+          style={{ ...NUM, fontSize: 9.5, color: C.gold, letterSpacing: "0.25em", minWidth: 38 }}
+        >
+          {label}
+        </span>
+      )}
+      {picker("FROM", range.from, (v) =>
+        onChange({ ...range, from: v, to: v > range.to ? v : range.to }),
+      )}
+      {picker("TO", range.to, (v) =>
+        onChange({ ...range, to: v, from: v < range.from ? v : range.from }),
+      )}
+      {withAll && seasons.length > 1 && (
+        <Chips
+          value={range.from === first && range.to === last ? "all" : ""}
+          onChange={() => onChange({ ...range, from: first, to: last })}
+          options={[{ value: "all", label: `All ${seasons.length} seasons` }]}
+        />
+      )}
+      {withType && (
+        <Chips
+          value={range.type}
+          onChange={(v) => onChange({ ...range, type: v as Range["type"] })}
+          options={[
+            { value: "regular", label: "Regular season" },
+            { value: "playoffs", label: "Playoffs" },
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── One shot map, with its controls (basic view) ────────────────────────────
+type SeasonSpan = { from: string; to: string };
+
+const COMPARE_CAPTION =
+  "Then against now: each range's map side by side, and below them where the shots moved — orange where more of them come from now, blue where fewer. A spot only colours once its change is bigger than chance, so small ranges show little.";
+
+function CompareBody({
+  then,
+  now,
+  change,
+  metric,
+  mode,
+  title,
+}: {
+  then: FetchState<ShotMapData>;
+  now: FetchState<ShotMapData>;
+  change: FetchState<ShotChange>;
+  metric: Exclude<ShotMetric, "shots">;
+  mode: ViewMode;
+  title: string;
+}) {
+  const side = (label: string, st: FetchState<ShotMapData>) => (
+    <div key={label} style={{ minWidth: 0 }}>
+      <div style={{ ...NUM, fontSize: 10.5, color: C.dim, marginBottom: 6 }}>
+        <span style={{ color: C.gold, letterSpacing: "0.2em" }}>{label}</span>
+        {st.data && (
+          <>
+            {" "}
+            · {rangeLabel(st.data.seasons)} · {st.data.attempts.toLocaleString()} shots ·{" "}
+            {formatStat(st.data.fg_pct, "pct")} FG
+          </>
+        )}
+      </div>
+      {st.error ? (
+        <div style={{ color: C.red, fontSize: 12 }}>{st.error}</div>
+      ) : st.missing ? (
+        <div style={muted}>NO SHOTS IN THIS RANGE</div>
+      ) : !st.data ? (
+        <div style={{ fontSize: 12, color: C.muted, padding: "18px 0" }}>Loading…</div>
+      ) : (
+        <CourtMap
+          paint={paintFor(st.data, metric)}
+          label={`${title}, ${label.toLowerCase()} (${rangeLabel(st.data.seasons)}): ${metric === "frequency" ? "shot locations" : "FG% vs league by zone"}`}
+        />
+      )}
+    </div>
+  );
+  const moved = change.error ? (
+    <div style={{ color: C.red, fontSize: 12 }}>{change.error}</div>
+  ) : change.missing ? (
+    <div style={muted}>NEEDS SHOTS IN BOTH RANGES</div>
+  ) : !change.data ? (
+    <div style={{ fontSize: 12, color: C.muted, padding: "18px 0" }}>Loading…</div>
+  ) : (
+    <ChangeView data={change.data} mode={mode} />
+  );
+  if (mode === "table") return moved;
+  return (
+    <div className="se-rise">
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+          gap: 20,
+          maxWidth: 940,
+        }}
+      >
+        {side("THEN", then)}
+        {side("NOW", now)}
+      </div>
+      <div
+        style={{
+          ...NUM,
+          fontSize: 9.5,
+          color: C.gold,
+          letterSpacing: "0.3em",
+          margin: "20px 0 8px",
+        }}
+      >
+        WHERE THE SHOTS MOVED
+      </div>
+      {moved}
     </div>
   );
 }
@@ -403,6 +590,10 @@ function ShotMapPanel({
   defaultMode = "chart",
   extra,
   lowerIsBetter = false,
+  seasons,
+  preferredSeason,
+  rankSeason,
+  changePathFor,
 }: {
   title: string;
   pathFor: (range: Range) => string;
@@ -417,18 +608,61 @@ function ShotMapPanel({
   extra?: ReactNode;
   /** A defensive map (shots allowed): below the league is good. */
   lowerIsBetter?: boolean;
+  /** The seasons with data for this map, oldest first (null while loading). */
+  seasons: string[] | null;
+  /** The season it opens on: the profile's. */
+  preferredSeason: string;
+  /** The season the league ranks in the zone table belong to: shown only
+   *  when the map is exactly that one regular season. */
+  rankSeason?: string;
+  /** Where the change between two ranges comes from; without it the card
+   *  offers no compare mode. */
+  changePathFor?: (then: SeasonSpan, now: Range) => string;
 }) {
   const [mode, setMode] = useViewMode(defaultMode);
   const [metric, setMetric] = useState<ShotMetric>(shotsPathFor ? "shots" : "frequency");
-  const [range, setRange] = useState<Range>({ type: "regular", span: "1" });
+  const [range, setRange] = useSeasonRange(seasons, preferredSeason);
   const [filter, setFilter] = useState<ShotFilter>("all");
-  const { data, missing, error } = useShotMap(pathFor(range));
+  const { data, missing, error } = useShotMap(range ? pathFor(range) : null);
   const shots = useShotMap<ShotList>(
-    metric === "shots" && shotsPathFor ? shotsPathFor(range) : null,
+    range && metric === "shots" && shotsPathFor ? shotsPathFor(range) : null,
   );
+  const ranked =
+    data != null &&
+    rankSeason != null &&
+    data.season_type === "regular" &&
+    data.seasons.length === 1 &&
+    data.seasons[0] === rankSeason;
+  const ranks = ranked ? distributions : undefined;
 
-  // No regular-season shots this season at all: nothing to map, so no card.
-  if (missing && range.type === "regular" && range.span === "1" && !extra) return null;
+  // ── Compare: THEN against NOW, two ranges on one card ─────────────────
+  const [compare, setCompare] = useState(false);
+  const [thenSpan, setThenSpan] = useState<SeasonSpan | null>(null);
+  const canCompare = changePathFor != null && seasons != null && seasons.length >= 2;
+  // Opens on his first seasons against his last (up to three each, never
+  // overlapping): Luka Dončić's 2018-19 to 2020-21 against 2023-24 to 2025-26.
+  const startCompare = () => {
+    if (!seasons || !range) return;
+    const k = Math.min(3, Math.floor(seasons.length / 2));
+    setThenSpan({ from: seasons[0], to: seasons[k - 1] });
+    setRange({ ...range, from: seasons[seasons.length - k], to: seasons[seasons.length - 1] });
+    if (metric === "shots") setMetric("frequency");
+    setCompare(true);
+  };
+  // OFFENSE to DEFENSE changes the seasons on offer: keep THEN inside them.
+  useEffect(() => {
+    if (!seasons?.length) return;
+    if (seasons.length < 2) setCompare(false);
+    setThenSpan((t) => {
+      if (!t) return t;
+      const to = snap(t.to, seasons);
+      const from = snap(t.from, seasons);
+      return { from: from > to ? to : from, to };
+    });
+  }, [seasons]);
+  const comparing = compare && canCompare && thenSpan != null && range != null;
+  const thenState = useShotMap(comparing ? pathFor({ ...range!, ...thenSpan! }) : null);
+  const change = useShotMap<ShotChange>(comparing ? changePathFor!(thenSpan!, range!) : null);
 
   return (
     <Card style={{ padding: "16px 20px 18px", marginBottom: 16 }}>
@@ -449,7 +683,7 @@ function ShotMapPanel({
             value={metric}
             onChange={(v) => setMetric(v as ShotMetric)}
             options={[
-              ...(shotsPathFor ? [{ value: "shots", label: "SHOTS" }] : []),
+              ...(shotsPathFor && !comparing ? [{ value: "shots", label: "SHOTS" }] : []),
               { value: "frequency", label: noun },
               { value: "vs_league", label: "FG% VS LEAGUE" },
             ]}
@@ -467,30 +701,69 @@ function ShotMapPanel({
               ]}
             />
           )}
-          <RangeChips range={range} onChange={setRange} />
+          {canCompare && (
+            <Chips
+              value={comparing ? "on" : ""}
+              onChange={() => (comparing ? setCompare(false) : startCompare())}
+              options={[{ value: "on", label: "Compare ranges" }]}
+            />
+          )}
+          {range && seasons && !comparing && (
+            <SeasonRangeControl seasons={seasons} range={range} onChange={setRange} />
+          )}
         </div>
       </div>
+      {comparing && seasons && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8, margin: "0 0 12px" }}>
+          <SeasonRangeControl
+            label="THEN"
+            seasons={seasons}
+            range={{ ...range!, ...thenSpan! }}
+            onChange={(r) => setThenSpan({ from: r.from, to: r.to })}
+            withType={false}
+            withAll={false}
+          />
+          <SeasonRangeControl
+            label="NOW"
+            seasons={seasons}
+            range={range!}
+            onChange={setRange}
+            withAll={false}
+          />
+        </div>
+      )}
       <div
         style={{ fontSize: 11, color: C.faint, marginBottom: 12, lineHeight: 1.5, maxWidth: 780 }}
       >
-        {captions[metric]}
-        {data && (
+        {comparing ? COMPARE_CAPTION : captions[metric]}
+        {data && !comparing && (
           <span style={{ ...NUM, color: C.muted }}>
             {"  "}
             {data.attempts.toLocaleString()} shots · {formatStat(data.fg_pct, "pct")} FG ·{" "}
-            {seasonsLabel(data, range.type)}
+            {seasonsLabel(data)}
           </span>
         )}
       </div>
 
-      {error ? (
+      {comparing ? (
+        <CompareBody
+          then={thenState}
+          now={{ data, missing, error }}
+          change={change}
+          metric={metric === "shots" ? "frequency" : metric}
+          mode={mode}
+          title={title}
+        />
+      ) : error ? (
         <div style={{ color: C.red, fontSize: 12 }}>{error}</div>
+      ) : seasons && seasons.length === 0 ? (
+        <div style={muted}>NO SHOTS IN THE DATA</div>
       ) : missing ? (
         <div style={muted}>NO SHOTS FOR THIS SELECTION</div>
       ) : !data ? (
         <div style={{ fontSize: 12, color: C.muted, padding: "18px 0" }}>Loading shot map…</div>
       ) : mode === "table" ? (
-        <ZoneTable data={data} distributions={distributions} lowerIsBetter={lowerIsBetter} />
+        <ZoneTable data={data} distributions={ranks} lowerIsBetter={lowerIsBetter} />
       ) : (
         <div
           className="se-rise"
@@ -517,7 +790,7 @@ function ShotMapPanel({
             )}
           </div>
           <div style={{ flex: "1 1 300px", minWidth: 0 }}>
-            <ZoneTable data={data} distributions={distributions} lowerIsBetter={lowerIsBetter} />
+            <ZoneTable data={data} distributions={ranks} lowerIsBetter={lowerIsBetter} />
           </div>
         </div>
       )}
@@ -543,8 +816,12 @@ export function ShotMapCard({
   // up on — the same switch the team card has, from the same matchup data.
   const [side, setSide] = useState<"offense" | "defense">("offense");
   const base = `/stats/player/${encodeURIComponent(playerId)}`;
+  const available = useShotMap<ShotSeasons>(`${base}/shot-seasons`);
   return (
     <ShotMapPanel
+      seasons={available.data?.[side] ?? null}
+      preferredSeason={season}
+      rankSeason={season}
       title={side === "offense" ? "Shot map" : "Shot map — shots taken on him"}
       noun={side === "offense" ? "WHERE HE SHOOTS" : "WHERE THEY SHOOT ON HIM"}
       // League ranks are for a player's own zone FG%; there are none for the
@@ -562,11 +839,10 @@ export function ShotMapCard({
           ]}
         />
       }
-      pathFor={(r) =>
-        `${base}/shot-map?season=${season}&side=${side}&season_type=${r.type}&span=${r.span}`
-      }
-      shotsPathFor={(r) =>
-        `${base}/shots?season=${season}&side=${side}&season_type=${r.type}&span=${r.span}`
+      pathFor={(r) => `${base}/shot-map?${rangeQuery(r)}&side=${side}`}
+      shotsPathFor={(r) => `${base}/shots?${rangeQuery(r)}&side=${side}`}
+      changePathFor={(t, r) =>
+        `${base}/shot-map/change?${rangeQuery(r)}&then_start=${t.from}&then_season=${t.to}&side=${side}`
       }
       captions={
         side === "offense"
@@ -575,7 +851,7 @@ export function ShotMapCard({
                 "Every shot, replayed in the order he took it: each ball flies from its spot to the rim and leaves a green dot if it went in, a red cross if it didn't.",
               frequency:
                 "Where his shots came from — darker means more often. Heaves from beyond 33 ft are counted but not drawn.",
-              vs_league: VS_LEAGUE_CAPTION("three seasons gives the steadier picture."),
+              vs_league: VS_LEAGUE_CAPTION("several seasons together give the steadier picture."),
             }
           : {
               shots:
@@ -601,8 +877,12 @@ export function TeamShotMapCard({
   defaultMode?: ViewMode;
 }) {
   const [side, setSide] = useState<"offense" | "defense">("offense");
+  const base = `/stats/team/${encodeURIComponent(teamId)}`;
+  const available = useShotMap<ShotSeasons>(`${base}/shot-seasons`);
   return (
     <ShotMapPanel
+      seasons={available.data?.[side] ?? null}
+      preferredSeason={season}
       title={side === "offense" ? "Shot map — their shots" : "Shot map — opponents' shots"}
       noun={side === "offense" ? "WHERE THEY SHOOT" : "WHERE OPPONENTS SHOOT"}
       defaultMode={defaultMode}
@@ -617,11 +897,10 @@ export function TeamShotMapCard({
           ]}
         />
       }
-      pathFor={(r) =>
-        `/stats/team/${encodeURIComponent(teamId)}/shot-map?season=${season}&side=${side}&season_type=${r.type}&span=${r.span}`
-      }
-      shotsPathFor={(r) =>
-        `/stats/team/${encodeURIComponent(teamId)}/shots?season=${season}&side=${side}&season_type=${r.type}&span=${r.span}`
+      pathFor={(r) => `${base}/shot-map?${rangeQuery(r)}&side=${side}`}
+      shotsPathFor={(r) => `${base}/shots?${rangeQuery(r)}&side=${side}`}
+      changePathFor={(t, r) =>
+        `${base}/shot-map/change?${rangeQuery(r)}&then_start=${t.from}&then_season=${t.to}&side=${side}`
       }
       captions={
         side === "offense"
@@ -653,7 +932,7 @@ const GALLERY_CAPTION: Record<GalleryTab, string> = {
   shot_types:
     "His shots split by the league's own play-by-play shot type. Each kind is compared with the league on the same kind — pull-ups against pull-ups — and 'expected' is what an average player makes on his exact mix of those shots and zones.",
   clutch:
-    "Clutch time is the last five minutes of the fourth quarter or overtime with the score within five. Both maps are compared with the league in the same situation. Clutch samples are small; three seasons helps.",
+    "Clutch time is the last five minutes of the fourth quarter or overtime with the score within five. Both maps are compared with the league in the same situation. Clutch samples are small; a range of seasons helps.",
   defense:
     "Shots by the player he guarded most in each game, compared with the league from the same zones — blue means his assignments shot worse than usual. The NBA assigns the matchup per game, not per shot, so this shows where his assignments shot, not who contested each one.",
   change:
@@ -709,16 +988,11 @@ function MiniMap({ map, metric }: { map: SubsetMap; metric: ShotMetric }) {
 }
 
 function ChangeView({ data, mode }: { data: ShotChange; mode: ViewMode }) {
+  const then = rangeLabel(data.previous_seasons ?? [data.previous_season]);
+  const now = rangeLabel(data.seasons ?? [data.season]);
   const table = (
     <MiniTable
-      headers={[
-        "Zone",
-        `${data.previous_season} share`,
-        `${data.season} share`,
-        "Change",
-        "FG% then",
-        "FG% now",
-      ]}
+      headers={["Zone", "Share then", "Share now", "Change", "FG% then", "FG% now"]}
       rows={data.zones.map((z: ShotChangeZone) => [
         ZONE_SHORT[z.zone] ?? z.zone,
         formatStat(z.previous_share, "pct"),
@@ -755,13 +1029,13 @@ function ChangeView({ data, mode }: { data: ShotChange; mode: ViewMode }) {
             confidence: data.confidence,
             scale: data.scale,
           }}
-          label={`Change in shot locations from ${data.previous_season} to ${data.season}`}
+          label={`Change in shot locations from ${then} to ${now}`}
         />
       </div>
       <div style={{ flex: "1 1 300px", minWidth: 0 }}>
         <div style={{ ...NUM, fontSize: 10.5, color: C.muted, marginBottom: 8 }}>
-          {data.previous_attempts} shots in {data.previous_season} → {data.attempts} in{" "}
-          {data.season}
+          Then {then}: {data.previous_attempts.toLocaleString()} shots → now {now}:{" "}
+          {data.attempts.toLocaleString()}
         </div>
         {table}
       </div>
@@ -781,16 +1055,20 @@ export function ShotMapGallery({
   const [mode, setMode] = useViewMode(defaultMode);
   const [tab, setTab] = useState<GalleryTab>("shot_types");
   const [metric, setMetric] = useState<Exclude<ShotMetric, "shots">>("vs_league");
-  const [range, setRange] = useState<Range>({ type: "regular", span: "1" });
   const id = encodeURIComponent(playerId);
+  const available = useShotMap<ShotSeasons>(`/stats/player/${id}/shot-seasons`);
+  const [range, setRange] = useSeasonRange(
+    available.data ? available.data[tab === "defense" ? "defense" : "offense"] : null,
+    season,
+  );
   const group = useShotMap<ShotMapGroup>(
-    tab === "change"
+    tab === "change" || !range
       ? null
-      : `/stats/player/${id}/shot-maps?group=${tab}&season=${season}&season_type=${range.type}&span=${range.span}`,
+      : `/stats/player/${id}/shot-maps?group=${tab}&${rangeQuery(range)}`,
   );
   const change = useShotMap<ShotChange>(
     tab === "change"
-      ? `/stats/player/${id}/shot-map/change?season=${season}&season_type=${range.type}`
+      ? `/stats/player/${id}/shot-map/change?season=${season}&season_type=${range?.type ?? "regular"}`
       : null,
   );
   const state = tab === "change" ? change : group;
@@ -828,7 +1106,13 @@ export function ShotMapGallery({
                 { value: "vs_league", label: "FG% vs league" },
               ]}
             />
-            <RangeChips range={range} onChange={setRange} />
+            {range && available.data && (
+              <SeasonRangeControl
+                seasons={available.data[tab === "defense" ? "defense" : "offense"]}
+                range={range}
+                onChange={setRange}
+              />
+            )}
           </div>
         )}
       </div>
@@ -839,7 +1123,7 @@ export function ShotMapGallery({
         {group.data && tab !== "change" && (
           <span style={{ ...NUM, color: C.muted }}>
             {"  "}
-            {seasonsLabel(group.data, range.type)}
+            {seasonsLabel(group.data)}
           </span>
         )}
       </div>
@@ -867,7 +1151,7 @@ export function ShotMapGallery({
             formatStat(m.share, "pct"),
             formatStat(m.fg_pct, "pct"),
             formatStat(m.expected_fg_pct, "pct"),
-            <span style={{ color: gapColor(m.vs_expected, m.attempts) }}>
+            <span style={{ color: gapColor(m.vs_expected, m.attempts, m.key === "defense") }}>
               {signed(m.vs_expected)}
             </span>,
           ])}

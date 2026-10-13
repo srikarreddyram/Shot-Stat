@@ -148,13 +148,23 @@ def stat_engine_team_seasons(team_id: str, stat_set: str = Query("box", alias="s
     return out
 
 
-def _shot_map_args(season_type: str, span: int = 1):
+def _shot_map_args(season_type: str, span: int = 1, start: Optional[str] = None,
+                   season: Optional[str] = None):
+    """`start` makes a map cover start..season (any range); without it,
+    span counts back from season (1 or 3)."""
+    import re
+
     from src.inference.shot_maps import SEASON_TYPES
 
     if season_type not in SEASON_TYPES:
         raise HTTPException(status_code=422, detail=f"season_type must be one of {sorted(SEASON_TYPES)}.")
     if span not in (1, 3):
         raise HTTPException(status_code=422, detail="span must be 1 or 3 seasons.")
+    if start is not None:
+        if not re.fullmatch(r"\d{4}-\d{2}", start):
+            raise HTTPException(status_code=422, detail="start must be a season like 2019-20.")
+        if season is not None and start > season:
+            raise HTTPException(status_code=422, detail=f"start ({start}) is after season ({season}).")
 
 
 def _side_arg(side: str):
@@ -170,9 +180,33 @@ def _latest_shot_season(player_id: str) -> Optional[str]:
                             {"pid": player_id}).scalar()
 
 
+@router.get("/stats/player/{player_id}/shot-seasons")
+def stat_engine_player_shot_seasons(player_id: str):
+    """The seasons a player's shot maps can cover, oldest first: those he
+    shot in (offense), and those with shots taken on him (defense, from
+    2017-18, when the matchup data starts)."""
+    if _state.db_engine is None:
+        raise HTTPException(status_code=503, detail="Database not loaded.")
+    from src.inference.shot_maps import player_shot_seasons
+
+    return player_shot_seasons(_state.db_engine, player_id)
+
+
+@router.get("/stats/team/{team_id}/shot-seasons")
+def stat_engine_team_shot_seasons(team_id: str):
+    """The seasons a team's shot maps can cover: every season with shots."""
+    if _state.db_engine is None:
+        raise HTTPException(status_code=503, detail="Database not loaded.")
+    from src.inference.shot_maps import league_seasons
+
+    seasons = league_seasons(_state.db_engine)
+    return {"offense": seasons, "defense": seasons}
+
+
 @router.get("/stats/player/{player_id}/shot-map")
 def stat_engine_player_shot_map(player_id: str, season: Optional[str] = None,
-                                season_type: str = "regular", span: int = 1, side: str = "offense"):
+                                season_type: str = "regular", span: int = 1, side: str = "offense",
+                                start: Optional[str] = None):
     """Where a player shoots from (a smooth density on a 1-ft grid) and how
     well vs the league by zone, for one season or the three ending in it —
     or, side=defense, the same for the shots taken by the players he guarded.
@@ -181,10 +215,10 @@ def stat_engine_player_shot_map(player_id: str, season: Optional[str] = None,
         raise HTTPException(status_code=503, detail="Database not loaded.")
     from src.inference.shot_maps import player_shot_map
 
-    _shot_map_args(season_type, span)
-    _side_arg(side)
     season = season or _latest_shot_season(player_id)
-    out = player_shot_map(_state.db_engine, player_id, season, season_type, span, side) if season else None
+    _shot_map_args(season_type, span, start, season)
+    _side_arg(side)
+    out = player_shot_map(_state.db_engine, player_id, season, season_type, span, side, start) if season else None
     if out is None:
         raise HTTPException(status_code=404, detail=f"No shots for player {player_id} in {season}.")
     return out
@@ -192,17 +226,19 @@ def stat_engine_player_shot_map(player_id: str, season: Optional[str] = None,
 
 @router.get("/stats/player/{player_id}/shots")
 def stat_engine_player_shots(player_id: str, season: Optional[str] = None,
-                             season_type: str = "regular", span: int = 1, side: str = "offense"):
+                             season_type: str = "regular", span: int = 1, side: str = "offense",
+                             start: Optional[str] = None):
     """Every shot in the window (his, or side=defense the ones taken on
     him), in order, for the animated shot replay."""
     if _state.db_engine is None:
         raise HTTPException(status_code=503, detail="Database not loaded.")
     from src.inference.shot_maps import player_shots
 
-    _shot_map_args(season_type, span)
-    _side_arg(side)
     season = season or _latest_shot_season(player_id)
-    out = player_shots(_state.db_engine, player_id, season, season_type, span, side=side) if season else None
+    _shot_map_args(season_type, span, start, season)
+    _side_arg(side)
+    out = (player_shots(_state.db_engine, player_id, season, season_type, span, side=side, start=start)
+           if season else None)
     if out is None:
         raise HTTPException(status_code=404, detail=f"No shots for player {player_id} in {season}.")
     return out
@@ -210,7 +246,7 @@ def stat_engine_player_shots(player_id: str, season: Optional[str] = None,
 
 @router.get("/stats/player/{player_id}/shot-maps")
 def stat_engine_player_shot_maps(player_id: str, group: str, season: Optional[str] = None,
-                                 season_type: str = "regular", span: int = 1):
+                                 season_type: str = "regular", span: int = 1, start: Optional[str] = None):
     """The advanced view's extra maps: by shot type, clutch vs the rest, or
     the shots his defensive assignments took (group = shot_types | clutch |
     defense). Each subset is compared with the league's rate for the same
@@ -219,44 +255,80 @@ def stat_engine_player_shot_maps(player_id: str, group: str, season: Optional[st
         raise HTTPException(status_code=503, detail="Database not loaded.")
     from src.inference.shot_maps import MAP_GROUPS, player_shot_maps
 
-    _shot_map_args(season_type, span)
     if group not in MAP_GROUPS:
         raise HTTPException(status_code=422, detail=f"group must be one of {list(MAP_GROUPS)}.")
     season = season or _latest_shot_season(player_id)
-    out = player_shot_maps(_state.db_engine, player_id, season, group, season_type, span) if season else None
+    _shot_map_args(season_type, span, start, season)
+    out = (player_shot_maps(_state.db_engine, player_id, season, group, season_type, span, start)
+           if season else None)
     if out is None:
         raise HTTPException(status_code=404, detail=f"No shots for player {player_id} in {season}.")
     return out
 
 
+def _change_args(season: Optional[str], start: Optional[str], then_start: Optional[str],
+                 then_season: Optional[str]):
+    """A "then" range has to be a range, and end before "now" begins."""
+    if then_season is not None:
+        _shot_map_args("regular", 1, then_start, then_season)
+        if season is not None and then_season > season:
+            raise HTTPException(status_code=422, detail="then_season is after season.")
+    elif then_start is not None:
+        raise HTTPException(status_code=422, detail="then_start needs then_season.")
+
+
 @router.get("/stats/player/{player_id}/shot-map/change")
-def stat_engine_player_shot_change(player_id: str, season: Optional[str] = None, season_type: str = "regular"):
-    """How a player's shot diet moved from the previous season to this one."""
+def stat_engine_player_shot_change(player_id: str, season: Optional[str] = None, season_type: str = "regular",
+                                   start: Optional[str] = None, then_start: Optional[str] = None,
+                                   then_season: Optional[str] = None, side: str = "offense"):
+    """How a player's shot diet moved between two ranges of seasons: by
+    default the previous season to this one; any then_start..then_season
+    against any start..season."""
     if _state.db_engine is None:
         raise HTTPException(status_code=503, detail="Database not loaded.")
     from src.inference.shot_maps import player_shot_change
 
-    _shot_map_args(season_type)
     season = season or _latest_shot_season(player_id)
-    out = player_shot_change(_state.db_engine, player_id, season, season_type) if season else None
+    _shot_map_args(season_type, 1, start, season)
+    _change_args(season, start, then_start, then_season)
+    _side_arg(side)
+    out = (player_shot_change(_state.db_engine, player_id, season, season_type, start, then_start,
+                              then_season, side) if season else None)
     if out is None:
-        raise HTTPException(status_code=404, detail=f"Need shots in both {season} and the season before.")
+        raise HTTPException(status_code=404, detail="Need shots in both ranges.")
+    return out
+
+
+@router.get("/stats/team/{team_id}/shot-map/change")
+def stat_engine_team_shot_change(team_id: str, season: str, side: str = "offense", season_type: str = "regular",
+                                 start: Optional[str] = None, then_start: Optional[str] = None,
+                                 then_season: Optional[str] = None):
+    """How a team's shots (or its opponents') moved between two ranges."""
+    if _state.db_engine is None:
+        raise HTTPException(status_code=503, detail="Database not loaded.")
+    from src.inference.shot_maps import team_shot_change
+
+    _shot_map_args(season_type, 1, start, season)
+    _change_args(season, start, then_start, then_season)
+    _side_arg(side)
+    out = team_shot_change(_state.db_engine, team_id, season, side, season_type, start, then_start, then_season)
+    if out is None:
+        raise HTTPException(status_code=404, detail="Need shots in both ranges.")
     return out
 
 
 @router.get("/stats/team/{team_id}/shots")
 def stat_engine_team_shots(team_id: str, season: str, side: str = "offense",
-                           season_type: str = "regular", span: int = 1):
+                           season_type: str = "regular", span: int = 1, start: Optional[str] = None):
     """A team's shots (side=offense) or its opponents' (side=defense), in
     order, for the team shot replay."""
     if _state.db_engine is None:
         raise HTTPException(status_code=503, detail="Database not loaded.")
     from src.inference.shot_maps import team_shots
 
-    _shot_map_args(season_type, span)
-    if side not in ("offense", "defense"):
-        raise HTTPException(status_code=422, detail="side must be offense or defense.")
-    out = team_shots(_state.db_engine, team_id, season, side, season_type, span)
+    _shot_map_args(season_type, span, start, season)
+    _side_arg(side)
+    out = team_shots(_state.db_engine, team_id, season, side, season_type, span, start=start)
     if out is None:
         raise HTTPException(status_code=404, detail=f"No shots for team {team_id} in {season}.")
     return out
@@ -264,17 +336,16 @@ def stat_engine_team_shots(team_id: str, season: str, side: str = "offense",
 
 @router.get("/stats/team/{team_id}/shot-map")
 def stat_engine_team_shot_map(team_id: str, season: str, side: str = "offense",
-                              season_type: str = "regular", span: int = 1):
+                              season_type: str = "regular", span: int = 1, start: Optional[str] = None):
     """A team's shots (side=offense) or its opponents' (side=defense): where
     from, and how well vs the league by zone."""
     if _state.db_engine is None:
         raise HTTPException(status_code=503, detail="Database not loaded.")
     from src.inference.shot_maps import team_shot_map
 
-    _shot_map_args(season_type, span)
-    if side not in ("offense", "defense"):
-        raise HTTPException(status_code=422, detail="side must be offense or defense.")
-    out = team_shot_map(_state.db_engine, team_id, season, side, season_type, span)
+    _shot_map_args(season_type, span, start, season)
+    _side_arg(side)
+    out = team_shot_map(_state.db_engine, team_id, season, side, season_type, span, start)
     if out is None:
         raise HTTPException(status_code=404, detail=f"No shots for team {team_id} in {season}.")
     return out

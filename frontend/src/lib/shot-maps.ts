@@ -81,6 +81,12 @@ export type ShotChangeZone = {
 export type ShotChange = {
   season: string;
   previous_season: string;
+  /** Every season in each range: "now" ends at `season`, "then" at
+   *  `previous_season`. */
+  seasons?: string[];
+  previous_seasons?: string[];
+  makes?: number;
+  previous_makes?: number;
   grid: ShotGrid;
   attempts: number;
   previous_attempts: number;

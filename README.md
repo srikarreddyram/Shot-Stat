@@ -84,9 +84,12 @@ running game count and make rate.
 
 The same card shows where he shoots from (a smooth density of his real shot
 coordinates on the engine's hardwood court) and how well in each zone against the
-league, for this season or the last three, regular season or playoffs. Flipped to
-**defense**, it shows the same for the shots taken by the players he guarded
-(whoever he guarded most each game, from the NBA's matchup data).
+league, for any season in the data or any range of them (2010-11 on), regular
+season or playoffs. Flipped to **defense**, it shows the same for the shots taken by
+the players he guarded (whoever he guarded most each game, from the NBA's matchup
+data, which starts in 2017-18). **Compare ranges** puts two spans side by side
+(Luka Dončić's first three seasons against his last three) with a map of where the
+shots moved and the zone-by-zone shift.
 
 ![Shot map](docs/screenshots/08-shot-map.png)
 
@@ -261,7 +264,7 @@ python scripts/refresh_season.py
 ```
 
 `./scripts/dev.sh` starts the FastAPI backend and the React frontend on fresh
-ports, wires them together, and prints the URLs. Tests: `pytest` (318 tests;
+ports, wires them together, and prints the URLs. Tests: `pytest` (321 tests;
 `pytest -m "not slow"` skips the ones that need trained models and the full
 database). See [`COMMANDS.md`](COMMANDS.md) for every ingestion step, ablation
 flag and evaluation tool.

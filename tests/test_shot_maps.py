@@ -269,3 +269,48 @@ def test_defense_side_maps_the_shots_taken_on_him(engine):
     assert player_shot_map(engine, "STOPPER", SEASON) is None  # he took none himself
     with pytest.raises(ValueError):
         player_shot_map(engine, "STOPPER", SEASON, side="both")
+
+
+def test_a_custom_range_covers_every_season_in_it(engine):
+    """start..season, any length: here 2023-24 to 2025-26 for SHOOTER, whose
+    800 threes split 400/400 across two of them, and a one-season range."""
+    from src.inference.shot_maps import season_range
+    assert season_range("2019-20", "2021-22") == ["2019-20", "2020-21", "2021-22"]
+    with pytest.raises(ValueError):
+        season_range("2025-26", "2024-25")
+    m = player_shot_map(engine, "SHOOTER", SEASON, start="2023-24")
+    assert m["seasons"] == ["2023-24", "2024-25", SEASON] and m["attempts"] == 800
+    one = player_shot_map(engine, "SHOOTER", "2024-25", start="2024-25")
+    assert one["seasons"] == ["2024-25"] and one["attempts"] == 400
+    # The league baseline sums exactly the seasons in the range.
+    z = {r["zone"]: r for r in m["zones"]}
+    # League threes 700/2000 a season, SHOOTER's 180/400 in two of them, BIG's 2/2.
+    assert z["Above the Break 3"]["league_fg_pct"] == pytest.approx(
+        (3 * 700 + 2 * 180 + 2) / (3 * 2000 + 2 * 400 + 2), abs=1e-4)
+
+
+def test_defense_seasons_need_matchup_coverage(engine):
+    """A season offers defense maps only when most of its shots name a
+    defender: one stray linked shot doesn't make 2023-24 a defense season."""
+    from src.inference.shot_maps import player_shot_seasons
+    rows = [dict(shot_id=f"C_{season}_{i}", game_id="0022500001", player_id="SCORER", season=season,
+                 defender_id="STOPPER", shot_made=1, loc_x=0.0, loc_y=10.0, zone="Restricted Area",
+                 playoff_flag=0) for season, n in ((SEASON, 9000), ("2023-24", 1)) for i in range(n)]
+    with engine.begin() as conn:
+        conn.execute(Shot.__table__.insert(), rows)
+    seasons = player_shot_seasons(engine, "STOPPER")
+    assert seasons["defense"] == [SEASON]
+    assert player_shot_seasons(engine, "SHOOTER")["offense"] == ["2024-25", SEASON]
+
+
+def test_change_between_any_two_ranges(engine):
+    """Then and now can each be a range: SHOOTER's 2024-25 against 2023-24
+    to 2025-26 (the league fixture gives him threes in 2024-25 and 2025-26)."""
+    from src.inference.shot_maps import player_shot_change
+    default = player_shot_change(engine, "SHOOTER", SEASON)
+    assert default["previous_seasons"] == ["2024-25"] and default["seasons"] == [SEASON]
+    ranged = player_shot_change(engine, "SHOOTER", SEASON, start="2024-25",
+                                then_start="2023-24", then_season="2024-25")
+    assert ranged["seasons"] == ["2024-25", SEASON] and ranged["previous_seasons"] == ["2023-24", "2024-25"]
+    assert ranged["attempts"] == 800 and ranged["previous_attempts"] == 400
+    assert player_shot_change(engine, "SHOOTER", SEASON, then_start="2019-20", then_season="2020-21") is None

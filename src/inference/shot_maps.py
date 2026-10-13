@@ -99,6 +99,21 @@ def season_window(season: str, n: int) -> list[str]:
     return [f"{y}-{str(y + 1)[-2:]}" for y in range(start - n + 1, start + 1)]
 
 
+def season_range(first: str, last: str) -> list[str]:
+    """Every season from `first` to `last`, oldest first: ("2019-20",
+    "2021-22") -> ["2019-20", "2020-21", "2021-22"]."""
+    a, b = int(first[:4]), int(last[:4])
+    if a > b:
+        raise ValueError(f"{first} is after {last}")
+    return [f"{y}-{str(y + 1)[-2:]}" for y in range(a, b + 1)]
+
+
+def _seasons(season: str, span: int = 1, start: str | None = None) -> list[str]:
+    """The seasons a map covers: `start` through `season` when a range is
+    asked for, else `season` and the span-1 before it."""
+    return season_range(start, season) if start else season_window(season, span)
+
+
 def _load(engine, where: str, params: dict) -> pd.DataFrame:
     stmt = text(f"SELECT s.loc_x, s.loc_y, s.shot_made, s.zone FROM shots s WHERE {where}")
     if "seasons" in params:
@@ -117,38 +132,51 @@ def league_zone_rates(engine, seasons: list[str], season_type: str = "regular",
         by = "clutch"
     else:
         by = "family"
+    table = _league_by_season(engine, season_type, by)
+    rows = table[table["season"].isin(seasons) & (table["subset"] == (subset or "all"))]
+    rows = rows.groupby("zone")[["fga", "fgm"]].sum()
+    return {zone: r.fgm / r.fga for zone, r in rows.iterrows() if zone in ZONE_PRIOR and r.fga > 0}
+
+
+def _league_by_season(engine, season_type: str, by: str) -> pd.DataFrame:
+    """[season, subset, zone, fga, fgm] for the league, every season at once:
+    one pass over the shots, after which any range of seasons is a sum.
+    (Per range, a custom span of ten seasons would read 2M+ shots again.)"""
     cache = _league_cache.setdefault(engine, {})
-    key = (tuple(seasons), season_type, by)
+    key = (season_type, by)
     if key not in cache:
-        cache[key] = _query_league_breakdown(engine, seasons, season_type, by)
-    table = cache[key]
-    rows = table[table["subset"] == (subset or "all")]
-    return {r.zone: r.fgm / r.fga for r in rows.itertuples() if r.zone in ZONE_PRIOR and r.fga > 0}
+        cache[key] = _query_league_breakdown(engine, season_type, by)
+    return cache[key]
 
 
-def _query_league_breakdown(engine, seasons: list[str], season_type: str, by: str) -> pd.DataFrame:
-    """[subset, zone, fga, fgm] for the league over these seasons."""
-    params = {"seasons": seasons, "po": SEASON_TYPES[season_type]}
+def league_seasons(engine) -> list[str]:
+    """Every season with shots, oldest first."""
+    return sorted(_league_by_season(engine, "regular", "all")["season"].unique())
+
+
+def _query_league_breakdown(engine, season_type: str, by: str) -> pd.DataFrame:
+    """[season, subset, zone, fga, fgm] for the league."""
+    params = {"po": SEASON_TYPES[season_type]}
     if by == "family":
         sql = """
-            SELECT s.zone, sc.shot_subtype AS subtype, COUNT(*) AS fga, SUM(s.shot_made) AS fgm
+            SELECT s.season, s.zone, sc.shot_subtype AS subtype, COUNT(*) AS fga, SUM(s.shot_made) AS fgm
             FROM shots s JOIN shot_context sc ON sc.shot_id = s.shot_id
-            WHERE s.season IN :seasons AND s.playoff_flag = :po
-            GROUP BY s.zone, sc.shot_subtype
+            WHERE s.playoff_flag = :po
+            GROUP BY s.season, s.zone, sc.shot_subtype
         """
     elif by == "clutch":
         sql = f"""
-            SELECT zone, {CLUTCH_SQL} AS clutch, COUNT(*) AS fga, SUM(shot_made) AS fgm
+            SELECT season, zone, {CLUTCH_SQL} AS clutch, COUNT(*) AS fga, SUM(shot_made) AS fgm
             FROM shots s
-            WHERE season IN :seasons AND playoff_flag = :po AND score_diff IS NOT NULL
-            GROUP BY zone, clutch
+            WHERE playoff_flag = :po AND score_diff IS NOT NULL
+            GROUP BY season, zone, clutch
         """
     else:
         sql = """
-            SELECT zone, COUNT(*) AS fga, SUM(shot_made) AS fgm FROM shots
-            WHERE season IN :seasons AND playoff_flag = :po GROUP BY zone
+            SELECT season, zone, COUNT(*) AS fga, SUM(shot_made) AS fgm FROM shots
+            WHERE playoff_flag = :po GROUP BY season, zone
         """
-    df = pd.read_sql(text(sql).bindparams(bindparam("seasons", expanding=True)), engine, params=params)
+    df = pd.read_sql(text(sql), engine, params=params)
     if by == "family":
         df["subset"] = df["subtype"].map(shot_family)
         df = df.dropna(subset=["subset"])
@@ -156,7 +184,7 @@ def _query_league_breakdown(engine, seasons: list[str], season_type: str, by: st
         df["subset"] = np.where(df["clutch"] == 1, "clutch", "not_clutch")
     else:
         df["subset"] = "all"
-    return df.groupby(["subset", "zone"], as_index=False)[["fga", "fgm"]].sum()
+    return df.groupby(["season", "subset", "zone"], as_index=False)[["fga", "fgm"]].sum()
 
 
 # ── Subsets ────────────────────────────────────────────────────────────────
@@ -216,9 +244,11 @@ def _counts(shots: pd.DataFrame) -> tuple[np.ndarray, int]:
     beyond 33 ft are counted in the totals, not drawn)."""
     x = shots["loc_x"].astype(float).to_numpy() / 10.0
     y = shots["loc_y"].astype(float).to_numpy() / 10.0
-    ix = np.floor((x - X0) / CELL).astype(int)
-    iy = np.floor((y - Y0) / CELL).astype(int)
-    on = (ix >= 0) & (ix < NX) & (iy >= 0) & (iy < NY)
+    # A few hundred 2010-17 shots have no location: counted, never drawn.
+    located = np.isfinite(x) & np.isfinite(y)
+    ix = np.floor((np.where(located, x, X0 - 1) - X0) / CELL).astype(int)
+    iy = np.floor((np.where(located, y, Y0 - 1) - Y0) / CELL).astype(int)
+    on = located & (ix >= 0) & (ix < NX) & (iy >= 0) & (iy < NY)
     att = np.zeros((NY, NX))
     np.add.at(att, (iy[on], ix[on]), 1.0)
     return att, int(on.sum())
@@ -301,13 +331,14 @@ def _shooter_column(side: str) -> str:
 
 
 def player_shot_map(engine, player_id: str, season: str, season_type: str = "regular",
-                    span: int = 1, side: str = "offense") -> dict | None:
+                    span: int = 1, side: str = "offense", start: str | None = None) -> dict | None:
     """Where one player shoots from, and how well vs the league by zone, over
-    `season` (span=1) or it and the seasons before it (span=3) — or, with
-    side="defense", the same for the shots his assignments took on him."""
+    `season` (span=1), it and the seasons before it (span=3), or any range
+    from `start` — or, with side="defense", the same for the shots his
+    assignments took on him."""
     if season_type not in SEASON_TYPES:
         raise ValueError(f"season_type must be one of {sorted(SEASON_TYPES)}")
-    seasons = season_window(season, span)
+    seasons = _seasons(season, span, start)
     params = {"pid": player_id, "seasons": seasons, "po": SEASON_TYPES[season_type]}
     shots = _load(engine, f"{_shooter_column(side)} = :pid AND s.season IN :seasons AND s.playoff_flag = :po",
                   params)
@@ -334,13 +365,13 @@ def _load_detail(engine, where: str, params: dict) -> pd.DataFrame:
 
 
 def player_shot_maps(engine, player_id: str, season: str, group: str,
-                     season_type: str = "regular", span: int = 1) -> dict | None:
+                     season_type: str = "regular", span: int = 1, start: str | None = None) -> dict | None:
     """A set of maps for the advanced view: his shots split by shot type
     ("shot_types"), clutch time vs the rest ("clutch"), or the shots taken
     by the players he was assigned to guard ("defense")."""
     if group not in MAP_GROUPS:
         raise ValueError(f"group must be one of {MAP_GROUPS}")
-    seasons = season_window(season, span)
+    seasons = _seasons(season, span, start)
     params = {"pid": player_id, "seasons": seasons, "po": SEASON_TYPES[season_type]}
     who = "s.defender_id" if group == "defense" else "s.player_id"
     shots = _load_detail(engine, f"{who} = :pid AND s.season IN :seasons AND s.playoff_flag = :po", params)
@@ -374,18 +405,19 @@ def player_shot_maps(engine, player_id: str, season: str, group: str,
             "season_type": season_type, "group": group, "maps": maps}
 
 
-def player_shot_change(engine, player_id: str, season: str, season_type: str = "regular") -> dict | None:
-    """How his shot diet moved from last season to this one: the change in
-    his share of shots per square foot, and per zone."""
-    previous = season_window(season, 2)[0]
-    load = lambda ssn: _load(engine, "s.player_id = :pid AND s.season IN :seasons AND s.playoff_flag = :po",  # noqa: E731
-                             {"pid": player_id, "seasons": [ssn], "po": SEASON_TYPES[season_type]})
-    now, before = load(season), load(previous)
-    if now.empty or before.empty:
-        return None
-    # The difference of two seasons' densities is mostly noise wherever he
-    # shoots little, so each spot's change is also expressed in standard
-    # errors, and `confidence` fades a change in from 2 SE to full at 3.5.
+def _then_seasons(now: list[str], then_start: str | None, then_season: str | None) -> list[str]:
+    """The range a change map compares against: then_start..then_season,
+    or by default the one season before `now` begins."""
+    last = then_season or season_window(now[0], 2)[0]
+    return season_range(then_start or last, last)
+
+
+def _shot_change(now: pd.DataFrame, before: pd.DataFrame) -> dict:
+    """How a shot diet moved from `before` to `now`: the change in the share
+    of shots per square foot, how sure each spot's change is, and per zone."""
+    # The difference of two densities is mostly noise wherever few shots
+    # land, so each spot's change is also expressed in standard errors, and
+    # `confidence` fades a change in from 2 SE to full at 3.5.
     # Checked against a null: one season split into random halves (no real
     # change) colours 3% of the floor at 2 SE, where real season-to-season
     # changes colour 18% (median of 60 high-volume players).
@@ -414,17 +446,53 @@ def player_shot_change(engine, player_id: str, season: str, season_type: str = "
             "previous_fg_pct": _round(pfgm / pfga if pfga else None),
         })
     return {
-        "player_id": player_id, "season": season, "previous_season": previous,
-        "season_type": season_type,
         "grid": {"x0": X0, "y0": Y0, "cell": CELL, "nx": NX, "ny": NY},
         "attempts": len(now), "previous_attempts": len(before),
+        "makes": int(now["shot_made"].sum()), "previous_makes": int(before["shot_made"].sum()),
         "change": _field(diff, 5),
         "confidence": _field(confidence, 3),
-        # The larger of the two seasons' peak densities: the change map's
-        # colour scale, so "twice as often" reads the same on every player.
+        # The larger of the two peak densities: the change map's colour
+        # scale, so "twice as often" reads the same on every player.
         "scale": round(float(max(f_now.max(), f_before.max())), 5),
         "zones": zones,
     }
+
+
+def player_shot_change(engine, player_id: str, season: str, season_type: str = "regular",
+                       start: str | None = None, then_start: str | None = None,
+                       then_season: str | None = None, side: str = "offense") -> dict | None:
+    """How his shot diet moved between two ranges of seasons — by default
+    last season to this one; any "then" (then_start..then_season) against
+    any "now" (start..season), his shots or (side="defense") the ones taken
+    on him: Luka Dončić's first three seasons against his last three."""
+    now_seasons = _seasons(season, 1, start)
+    then = _then_seasons(now_seasons, then_start, then_season)
+    load = lambda ssns: _load(  # noqa: E731
+        engine, f"{_shooter_column(side)} = :pid AND s.season IN :seasons AND s.playoff_flag = :po",
+        {"pid": player_id, "seasons": ssns, "po": SEASON_TYPES[season_type]})
+    now, before = load(now_seasons), load(then)
+    if now.empty or before.empty:
+        return None
+    return {"player_id": player_id, "side": side, "season": season, "previous_season": then[-1],
+            "seasons": now_seasons, "previous_seasons": then, "season_type": season_type,
+            **_shot_change(now, before)}
+
+
+def team_shot_change(engine, team_id: str, season: str, side: str = "offense",
+                     season_type: str = "regular", start: str | None = None,
+                     then_start: str | None = None, then_season: str | None = None) -> dict | None:
+    """The same for a team's shots, or its opponents' (side="defense")."""
+    if not franchise_abbrevs(engine, team_id):
+        return None
+    now_seasons = _seasons(season, 1, start)
+    then = _then_seasons(now_seasons, then_start, then_season)
+    now = _team_shots(engine, team_id, now_seasons, side, season_type)
+    before = _team_shots(engine, team_id, then, side, season_type)
+    if now.empty or before.empty:
+        return None
+    return {"team_id": team_id, "side": side, "season": season, "previous_season": then[-1],
+            "seasons": now_seasons, "previous_seasons": then, "season_type": season_type,
+            **_shot_change(now, before)}
 
 
 def team_abbrev(engine, team_id: str, season: str) -> str | None:
@@ -436,36 +504,50 @@ def team_abbrev(engine, team_id: str, season: str) -> str | None:
     return row[0] if row else None
 
 
-def _team_shots(engine, abbrev: str, seasons: list[str], side: str, season_type: str) -> pd.DataFrame:
+def franchise_abbrevs(engine, team_id: str) -> list[str]:
+    """Every abbreviation the franchise has played under in this data: the
+    Nets were NJN until 2012, the Pelicans NOH until 2013. Matching only the
+    current one left a range reaching back past a rename empty. From the
+    team table and the NBA's franchise list together."""
+    from src.inference.stat_engine.players import _team_ids_by_abbrev
+
+    with engine.connect() as conn:
+        known = {r[0] for r in conn.execute(
+            text("SELECT DISTINCT team_abbrev FROM team_stats WHERE team_id = :tid AND team_abbrev IS NOT NULL"),
+            {"tid": str(team_id)})}
+    return sorted(known | {a for a, tid in _team_ids_by_abbrev().items() if tid == str(team_id)})
+
+
+def _team_shots(engine, team_id: str, seasons: list[str], side: str, season_type: str) -> pd.DataFrame:
     """A team's shots (offense) or its opponents' (defense), in game order."""
     # The date window is a pre-filter that lets SQLite start from the team's
     # games (as in supporting_cast.py); s.season is the exact test.
-    params = {"t": abbrev, "seasons": seasons, "po": SEASON_TYPES[season_type],
+    params = {"t": franchise_abbrevs(engine, team_id), "seasons": seasons, "po": SEASON_TYPES[season_type],
               "start": f"{seasons[0][:4]}-09-01", "end": f"{int(seasons[-1][:4]) + 1}-11-01"}
-    op = "=" if side == "offense" else "!="
+    op = "IN" if side == "offense" else "NOT IN"
     stmt = text(f"""
         SELECT s.loc_x, s.loc_y, s.shot_made, s.zone, g.date
         FROM games g CROSS JOIN shots s ON s.game_id = g.game_id
-        WHERE (g.home_team = :t OR g.away_team = :t)
+        WHERE (g.home_team IN :t OR g.away_team IN :t)
           AND g.date >= :start AND g.date < :end
           AND s.season IN :seasons AND s.playoff_flag = :po AND s.home_away IS NOT NULL
           AND (CASE WHEN s.home_away = 1 THEN g.home_team ELSE g.away_team END) {op} :t
         ORDER BY g.date, s.game_id, s.quarter, s.time_remaining DESC
-    """).bindparams(bindparam("seasons", expanding=True))
+    """).bindparams(bindparam("seasons", expanding=True), bindparam("t", expanding=True))
     return pd.read_sql(stmt, engine, params=params)
 
 
 def team_shot_map(engine, team_id: str, season: str, side: str = "offense",
-                  season_type: str = "regular", span: int = 1) -> dict | None:
+                  season_type: str = "regular", span: int = 1, start: str | None = None) -> dict | None:
     """Where a team shoots from and how well by zone ("offense"), or the
     same for the shots its opponents took against it ("defense")."""
     if side not in ("offense", "defense"):
         raise ValueError("side must be offense or defense")
     abbrev = team_abbrev(engine, team_id, season)
-    if abbrev is None:
+    if abbrev is None or not franchise_abbrevs(engine, team_id):
         return None
-    seasons = season_window(season, span)
-    shots = _team_shots(engine, abbrev, seasons, side, season_type)
+    seasons = _seasons(season, span, start)
+    shots = _team_shots(engine, team_id, seasons, side, season_type)
     if shots.empty:
         return None
     out = build_shot_map(shots, league_zone_rates(engine, seasons, season_type))
@@ -473,21 +555,49 @@ def team_shot_map(engine, team_id: str, season: str, side: str = "offense",
             "seasons": seasons, "season_type": season_type, **out}
 
 
-def warm_league_cache(engine) -> None:
-    """Compute the league breakdowns for the season the Stat Engine opens on,
-    so the first shot map anyone opens does not pay for them (~1-2 s each).
-    Run in a background thread at API startup."""
-    from src.inference.seasons import season_status
+# A season's defense maps need the league's matchup data to cover it: at
+# least this share of its shots linked to a defender. 2016-17 has 1%, so
+# Stephen Curry "defended" 39 shots that year against 1,000+ in each season
+# from 2017-18, when the coverage is complete.
+DEFENSE_COVERAGE = 0.5
+_coverage_cache: "weakref.WeakKeyDictionary[object, list[str]]" = weakref.WeakKeyDictionary()
 
+
+def defense_seasons(engine) -> list[str]:
+    """Seasons whose shots are mostly linked to a defender (cached)."""
+    if engine not in _coverage_cache:
+        with engine.connect() as conn:
+            _coverage_cache[engine] = [r[0] for r in conn.execute(text(
+                "SELECT season FROM shots GROUP BY season "
+                "HAVING AVG(defender_id IS NOT NULL) >= :min ORDER BY season"),
+                {"min": DEFENSE_COVERAGE})]
+    return _coverage_cache[engine]
+
+
+def player_shot_seasons(engine, player_id: str) -> dict:
+    """The seasons a player's maps can show, oldest first: those he took
+    shots in (offense), and those with shots taken on him in a season the
+    matchup data covers (defense: from 2017-18)."""
+    out = {}
+    with engine.connect() as conn:
+        for side in ("offense", "defense"):
+            out[side] = [r[0] for r in conn.execute(text(
+                f"SELECT DISTINCT season FROM shots s WHERE {_shooter_column(side)} = :pid ORDER BY season"),
+                {"pid": player_id})]
+    covered = set(defense_seasons(engine))
+    out["defense"] = [x for x in out["defense"] if x in covered]
+    return out
+
+
+def warm_league_cache(engine) -> None:
+    """Build the league's per-season zone tables (every season, one pass
+    over the shots each) so the first shot map anyone opens, for any range,
+    does not pay for them. Run in a background thread at API startup."""
     try:
-        status = season_status(engine)
-        if not status["newest"]:
-            return
-        season = status["default"]
-        for span in (1, 3):
-            seasons = season_window(season, span)
-            for subset in (None, SHOT_FAMILIES[0][0], "clutch"):
-                league_zone_rates(engine, seasons, "regular", subset)
+        for season_type, by in (("regular", "all"), ("regular", "family"),
+                                ("regular", "clutch"), ("playoffs", "all")):
+            _league_by_season(engine, season_type, by)
+        defense_seasons(engine)
     except Exception as e:  # an optimisation only: requests compute on demand
         print(f"  ⚠ Shot-map cache warm-up skipped: {e}")
 
@@ -497,7 +607,8 @@ MAX_SHOTS = 2500
 
 
 def player_shots(engine, player_id: str, season: str, season_type: str = "regular",
-                 span: int = 1, limit: int = MAX_SHOTS, side: str = "offense") -> dict | None:
+                 span: int = 1, limit: int = MAX_SHOTS, side: str = "offense",
+                 start: str | None = None) -> dict | None:
     """Every shot a player took in the window (or, side="defense", every shot
     taken on him), in order — for the profile's shot replay, which plays
     them back one by one. Each shot is [loc_x, loc_y, made, game number].
@@ -505,7 +616,7 @@ def player_shots(engine, player_id: str, season: str, season_type: str = "regula
     and the make rate."""
     if season_type not in SEASON_TYPES:
         raise ValueError(f"season_type must be one of {sorted(SEASON_TYPES)}")
-    seasons = season_window(season, span)
+    seasons = _seasons(season, span, start)
     stmt = text(f"""
         SELECT s.loc_x, s.loc_y, s.shot_made, g.date
         FROM shots s JOIN games g ON g.game_id = s.game_id
@@ -536,15 +647,14 @@ def _replay_payload(df: pd.DataFrame, limit: int) -> dict:
 
 
 def team_shots(engine, team_id: str, season: str, side: str = "offense", season_type: str = "regular",
-               span: int = 1, limit: int = MAX_SHOTS) -> dict | None:
+               span: int = 1, limit: int = MAX_SHOTS, start: str | None = None) -> dict | None:
     """A team's shots (or its opponents'), in order, for the team replay."""
     if side not in ("offense", "defense"):
         raise ValueError("side must be offense or defense")
-    abbrev = team_abbrev(engine, team_id, season)
-    if abbrev is None:
+    if not franchise_abbrevs(engine, team_id):
         return None
-    seasons = season_window(season, span)
-    df = _team_shots(engine, abbrev, seasons, side, season_type)
+    seasons = _seasons(season, span, start)
+    df = _team_shots(engine, team_id, seasons, side, season_type)
     if df.empty:
         return None
     return {"team_id": team_id, "side": side, "season": season, "seasons": seasons,
