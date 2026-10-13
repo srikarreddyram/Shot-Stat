@@ -506,9 +506,62 @@ const SEASON_WORDS = ["", "one season", "two seasons", "three seasons"];
 
 const seasonCount = (r: SeasonSpan) => Number(r.to.slice(0, 4)) - Number(r.from.slice(0, 4)) + 1;
 const seasonName = (year: number) => `${year}-${String(year + 1).slice(-2)}`;
+/** The last available season at or before `s` (else the first). */
+const snapDown = (s: string, seasons: string[]) =>
+  [...seasons].reverse().find((x) => x <= s) ?? seasons[0];
+/** Two replays side by side: each court a little larger than the default,
+ *  smaller than the single replay's, so both fit across the card. */
+const COMPARE_REPLAY_SCALE = 1.35;
 
 const COMPARE_CAPTION =
   "Then against now: each range's map side by side, and below them where the shots moved — orange where more of them come from now, blue where fewer. A spot only colours once its change is bigger than chance, so small ranges show little.";
+
+/** In place of a replay whose range is over the limit: why, and the two ways
+ *  out. */
+function ReplayLimit({
+  seasons,
+  limit,
+  narrowLabel,
+  onNarrow,
+  whereLabel,
+  onWhere,
+}: {
+  seasons: number;
+  limit: string;
+  narrowLabel: string;
+  onNarrow: () => void;
+  whereLabel: string;
+  onWhere: () => void;
+}) {
+  return (
+    <div
+      style={{
+        border: `1px dashed ${C.edgeStrong}`,
+        borderRadius: 4,
+        padding: "70px 18px",
+        textAlign: "center",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        gap: 14,
+      }}
+    >
+      <div
+        style={{ ...NUM, fontSize: 10.5, color: C.dim, letterSpacing: "0.14em", lineHeight: 1.7 }}
+      >
+        SHOT-BY-SHOT SHOWS UP TO {limit.toUpperCase()} AT A TIME
+        <br />
+        <span style={{ color: C.muted }}>
+          THIS RANGE IS {seasons} SEASONS — MORE WOULD BURY THE FLOOR IN DOTS
+        </span>
+      </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+        <Chips value="" onChange={onNarrow} options={[{ value: "narrow", label: narrowLabel }]} />
+        <Chips value="" onChange={onWhere} options={[{ value: "where", label: whereLabel }]} />
+      </div>
+    </div>
+  );
+}
 
 function CompareBody({
   then,
@@ -517,40 +570,86 @@ function CompareBody({
   metric,
   mode,
   title,
+  thenShots,
+  nowShots,
+  filter,
+  thenSpan,
+  nowSpan,
+  maxReplaySeasons,
+  limit,
+  onNarrowThen,
+  onNarrowNow,
+  onWhere,
+  noun,
 }: {
   then: FetchState<ShotMapData>;
   now: FetchState<ShotMapData>;
   change: FetchState<ShotChange>;
-  metric: Exclude<ShotMetric, "shots">;
+  metric: ShotMetric;
   mode: ViewMode;
   title: string;
+  thenShots: FetchState<ShotList>;
+  nowShots: FetchState<ShotList>;
+  filter: ShotFilter;
+  thenSpan: SeasonSpan;
+  nowSpan: SeasonSpan;
+  maxReplaySeasons: number;
+  limit: string;
+  onNarrowThen: () => void;
+  onNarrowNow: () => void;
+  onWhere: () => void;
+  noun: string;
 }) {
-  const side = (label: string, st: FetchState<ShotMapData>) => (
-    <div key={label} style={{ minWidth: 0 }}>
-      <div style={{ ...NUM, fontSize: 10.5, color: C.dim, marginBottom: 6 }}>
-        <span style={{ color: C.gold, letterSpacing: "0.2em" }}>{label}</span>
-        {st.data && (
-          <>
-            {" "}
-            · {rangeLabel(st.data.seasons)} · {st.data.attempts.toLocaleString()} shots ·{" "}
-            {formatStat(st.data.fg_pct, "pct")} FG
-          </>
+  const side = (label: string, st: FetchState<ShotMapData>, shots: FetchState<ShotList>) => {
+    const span = label === "THEN" ? thenSpan : nowSpan;
+    const over = metric === "shots" && seasonCount(span) > maxReplaySeasons;
+    return (
+      <div key={label} style={{ minWidth: 0 }}>
+        <div style={{ ...NUM, fontSize: 10.5, color: C.dim, marginBottom: 6 }}>
+          <span style={{ color: C.gold, letterSpacing: "0.2em" }}>{label}</span>
+          {st.data && (
+            <>
+              {" "}
+              · {rangeLabel(st.data.seasons)} · {st.data.attempts.toLocaleString()} shots ·{" "}
+              {formatStat(st.data.fg_pct, "pct")} FG
+            </>
+          )}
+        </div>
+        {st.error ? (
+          <div style={{ color: C.red, fontSize: 12 }}>{st.error}</div>
+        ) : st.missing ? (
+          <div style={muted}>NO SHOTS IN THIS RANGE</div>
+        ) : over ? (
+          <ReplayLimit
+            seasons={seasonCount(span)}
+            limit={limit}
+            narrowLabel={label === "THEN" ? `First ${limit} of THEN` : `Last ${limit} of NOW`}
+            onNarrow={label === "THEN" ? onNarrowThen : onNarrowNow}
+            whereLabel={`Show ${noun.toLowerCase()}`}
+            onWhere={onWhere}
+          />
+        ) : !st.data ? (
+          <div style={{ fontSize: 12, color: C.muted, padding: "18px 0" }}>Loading…</div>
+        ) : metric === "shots" ? (
+          shots.data ? (
+            <ShotReplay
+              data={shots.data}
+              filter={filter}
+              scale={COMPARE_REPLAY_SCALE}
+              label={`${title}, ${label.toLowerCase()} (${rangeLabel(st.data.seasons)}): every shot, replayed in order`}
+            />
+          ) : (
+            <div style={{ ...muted, padding: "120px 0" }}>{shots.error ?? "LOADING SHOTS…"}</div>
+          )
+        ) : (
+          <CourtMap
+            paint={paintFor(st.data, metric)}
+            label={`${title}, ${label.toLowerCase()} (${rangeLabel(st.data.seasons)}): ${metric === "frequency" ? "shot locations" : "FG% vs league by zone"}`}
+          />
         )}
       </div>
-      {st.error ? (
-        <div style={{ color: C.red, fontSize: 12 }}>{st.error}</div>
-      ) : st.missing ? (
-        <div style={muted}>NO SHOTS IN THIS RANGE</div>
-      ) : !st.data ? (
-        <div style={{ fontSize: 12, color: C.muted, padding: "18px 0" }}>Loading…</div>
-      ) : (
-        <CourtMap
-          paint={paintFor(st.data, metric)}
-          label={`${title}, ${label.toLowerCase()} (${rangeLabel(st.data.seasons)}): ${metric === "frequency" ? "shot locations" : "FG% vs league by zone"}`}
-        />
-      )}
-    </div>
-  );
+    );
+  };
   const moved = change.error ? (
     <div style={{ color: C.red, fontSize: 12 }}>{change.error}</div>
   ) : change.missing ? (
@@ -566,13 +665,13 @@ function CompareBody({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
           gap: 20,
-          maxWidth: 940,
+          maxWidth: metric === "shots" ? COURT_CW * COMPARE_REPLAY_SCALE * 2 + 20 : 940,
         }}
       >
-        {side("THEN", then)}
-        {side("NOW", now)}
+        {side("THEN", then, thenShots)}
+        {side("NOW", now, nowShots)}
       </div>
       <div
         style={{
@@ -639,8 +738,9 @@ function ShotMapPanel({
   const [range, setRange] = useSeasonRange(seasons, preferredSeason);
   const [filter, setFilter] = useState<ShotFilter>("all");
   const { data, missing, error } = useShotMap(range ? pathFor(range) : null);
+  const nowFits = range != null && seasonCount(range) <= maxReplaySeasons;
   const shots = useShotMap<ShotList>(
-    range && metric === "shots" && shotsPathFor ? shotsPathFor(range) : null,
+    range && nowFits && metric === "shots" && shotsPathFor ? shotsPathFor(range) : null,
   );
   const ranked =
     data != null &&
@@ -653,27 +753,37 @@ function ShotMapPanel({
   // ── The replay's season limit, kept in the open ───────────────────────
   const [replayNote, setReplayNote] = useState<string | null>(null);
   const limit = SEASON_WORDS[maxReplaySeasons] ?? `${maxReplaySeasons} seasons`;
-  // Widening the range past it while on SHOTS: show WHERE (every shot,
-  // as a density) and say why.
+  // The pickers move one end at a time, so a range passes through wider
+  // ones on the way to the one wanted (FROM 2013-14 while TO still reads
+  // 2025-26). Changing the view at that moment threw SHOTS away for good;
+  // so a range over the limit only puts a note on the court, with the two
+  // ways out, and the replay comes back as soon as the range fits.
   const onRange = (r: Range) => {
     setReplayNote(null);
-    if (metric === "shots" && seasonCount(r) > maxReplaySeasons) {
-      setMetric("frequency");
-      setReplayNote(
-        `Shot-by-shot shows up to ${limit} at a time, so ${rangeLabel([r.from, r.to])} is shown as where the shots came from, which uses every one.`,
-      );
-    }
     setRange(r);
+  };
+  const narrowNow = () => {
+    if (!range || !seasons) return;
+    const from = snap(seasonName(Number(range.to.slice(0, 4)) - maxReplaySeasons + 1), seasons);
+    setRange({ ...range, from });
+    return rangeLabel([from, range.to]);
   };
   // Choosing SHOTS on a longer range: the latest seasons of it, said so.
   const onMetric = (m: ShotMetric) => {
     setReplayNote(null);
-    if (m === "shots" && range && seasons && seasonCount(range) > maxReplaySeasons) {
-      const from = snap(seasonName(Number(range.to.slice(0, 4)) - maxReplaySeasons + 1), seasons);
-      setRange({ ...range, from });
-      setReplayNote(
-        `Shot-by-shot shows up to ${limit} at a time, so it's showing the last of your range: ${rangeLabel([from, range.to])}.`,
-      );
+    if (m === "shots" && range && seasons) {
+      const notes: string[] = [];
+      if (seasonCount(range) > maxReplaySeasons) {
+        notes.push(`${compare ? "NOW" : "it's showing"} the last of your range: ${narrowNow()}`);
+      }
+      if (compare && thenSpan && seasonCount(thenSpan) > maxReplaySeasons) {
+        notes.push(`THEN the first of its range: ${narrowThen()}`);
+      }
+      if (notes.length) {
+        setReplayNote(
+          `Shot-by-shot shows up to ${limit} ${compare ? "a side" : "at a time"}, so ${notes.join("; ")}.`,
+        );
+      }
     }
     setMetric(m);
   };
@@ -686,10 +796,11 @@ function ShotMapPanel({
   // overlapping): Luka Dončić's 2018-19 to 2020-21 against 2023-24 to 2025-26.
   const startCompare = () => {
     if (!seasons || !range) return;
-    const k = Math.min(3, Math.floor(seasons.length / 2));
+    let k = Math.min(3, Math.floor(seasons.length / 2));
+    if (metric === "shots") k = Math.min(k, maxReplaySeasons);
     setThenSpan({ from: seasons[0], to: seasons[k - 1] });
     setRange({ ...range, from: seasons[seasons.length - k], to: seasons[seasons.length - 1] });
-    if (metric === "shots") setMetric("frequency");
+    setReplayNote(null);
     setCompare(true);
   };
   // OFFENSE to DEFENSE changes the seasons on offer: keep THEN inside them.
@@ -705,6 +816,26 @@ function ShotMapPanel({
   }, [seasons]);
   const comparing = compare && canCompare && thenSpan != null && range != null;
   const thenState = useShotMap(comparing ? pathFor({ ...range!, ...thenSpan! }) : null);
+  const thenFits = thenSpan != null && seasonCount(thenSpan) <= maxReplaySeasons;
+  const thenShots = useShotMap<ShotList>(
+    comparing && thenFits && metric === "shots" && shotsPathFor
+      ? shotsPathFor({ ...range!, ...thenSpan! })
+      : null,
+  );
+  // Each side of a comparison keeps the replay's limit too.
+  const onThen = (r: Range) => {
+    setReplayNote(null);
+    setThenSpan({ from: r.from, to: r.to });
+  };
+  function narrowThen() {
+    if (!thenSpan || !seasons) return;
+    const to = snapDown(
+      seasonName(Number(thenSpan.from.slice(0, 4)) + maxReplaySeasons - 1),
+      seasons,
+    );
+    setThenSpan({ from: thenSpan.from, to });
+    return rangeLabel([thenSpan.from, to]);
+  }
   const change = useShotMap<ShotChange>(comparing ? changePathFor!(thenSpan!, range!) : null);
 
   return (
@@ -726,7 +857,7 @@ function ShotMapPanel({
             value={metric}
             onChange={(v) => onMetric(v as ShotMetric)}
             options={[
-              ...(shotsPathFor && !comparing ? [{ value: "shots", label: "SHOTS" }] : []),
+              ...(shotsPathFor ? [{ value: "shots", label: "SHOTS" }] : []),
               { value: "frequency", label: noun },
               { value: "vs_league", label: "FG% VS LEAGUE" },
             ]}
@@ -762,7 +893,7 @@ function ShotMapPanel({
             label="THEN"
             seasons={seasons}
             range={{ ...range!, ...thenSpan! }}
-            onChange={(r) => setThenSpan({ from: r.from, to: r.to })}
+            onChange={onThen}
             withType={false}
             withAll={false}
           />
@@ -770,7 +901,7 @@ function ShotMapPanel({
             label="NOW"
             seasons={seasons}
             range={range!}
-            onChange={setRange}
+            onChange={onRange}
             withAll={false}
           />
         </div>
@@ -779,10 +910,14 @@ function ShotMapPanel({
         style={{ fontSize: 11, color: C.faint, marginBottom: 12, lineHeight: 1.5, maxWidth: 780 }}
       >
         {comparing ? COMPARE_CAPTION : captions[metric]}
-        {!comparing && metric === "shots" && !replayNote && (
-          <> Shot-by-shot shows up to {limit} at a time; the other two views take any range.</>
+        {metric === "shots" && !replayNote && (
+          <>
+            {" "}
+            Shot-by-shot shows up to {limit} {comparing ? "a side" : "at a time"}; the other two
+            views take any range.
+          </>
         )}
-        {replayNote && !comparing && <span style={{ color: C.gold }}> {replayNote}</span>}
+        {replayNote && <span style={{ color: C.gold }}> {replayNote}</span>}
         {!comparing &&
           metric === "shots" &&
           shots.data &&
@@ -811,9 +946,20 @@ function ShotMapPanel({
           then={thenState}
           now={{ data, missing, error }}
           change={change}
-          metric={metric === "shots" ? "frequency" : metric}
+          metric={metric}
           mode={mode}
           title={title}
+          thenShots={thenShots}
+          nowShots={shots}
+          filter={filter}
+          thenSpan={thenSpan!}
+          nowSpan={range!}
+          maxReplaySeasons={maxReplaySeasons}
+          limit={limit}
+          onNarrowThen={() => narrowThen()}
+          onNarrowNow={() => narrowNow()}
+          onWhere={() => onMetric("frequency")}
+          noun={noun}
         />
       ) : error ? (
         <div style={{ color: C.red, fontSize: 12 }}>{error}</div>
@@ -837,7 +983,16 @@ function ShotMapPanel({
                 : { flex: "1 1 340px", maxWidth: 460 }
             }
           >
-            {metric === "shots" ? (
+            {metric === "shots" && !nowFits && range ? (
+              <ReplayLimit
+                seasons={seasonCount(range)}
+                limit={limit}
+                narrowLabel={`Show the last ${limit}`}
+                onNarrow={() => narrowNow()}
+                whereLabel={`Show ${noun.toLowerCase()}`}
+                onWhere={() => onMetric("frequency")}
+              />
+            ) : metric === "shots" ? (
               shots.data ? (
                 <ShotReplay
                   data={shots.data}
