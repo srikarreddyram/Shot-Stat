@@ -142,6 +142,22 @@ export function drawCourtLines(ctx: CanvasRenderingContext2D) {
   ctx.stroke();
 }
 
+/** Everything inside the three-point line, baseline to arc: where a shot
+ *  is worth two. The heat field is painted separately on each side of it
+ *  (CourtCanvas.tsx), so the jump in value at the line stays a sharp edge. */
+export function twoPointArea(): Path2D {
+  const baselineY = HOOP_Y + ft(FT.hoopFromBaseline);
+  const cornerTopY = HOOP_Y - ft(CORNER_JOIN_Y);
+  const arcSweep = Math.acos(FT.cornerThreeX / FT.arcRadius);
+  const p = new Path2D();
+  p.moveTo(HOOP_X - ft(FT.cornerThreeX), baselineY);
+  p.lineTo(HOOP_X - ft(FT.cornerThreeX), cornerTopY);
+  p.arc(HOOP_X, HOOP_Y, ft(FT.arcRadius), Math.PI + arcSweep, -arcSweep, false);
+  p.lineTo(HOOP_X + ft(FT.cornerThreeX), baselineY);
+  p.closePath();
+  return p;
+}
+
 /**
  * Fill one of the league's six shot zones (the shots table's `zone` names),
  * traced from the same dimensions drawCourtLines uses, so a filled zone

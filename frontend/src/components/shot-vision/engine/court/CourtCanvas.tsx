@@ -5,7 +5,7 @@ import {
   courtToCanvas, heatColor, heatSwatch,
 } from "./geometry";
 import { drawMatchupBadge, useFontsReady, useHeadshot } from "./badgeDrawing";
-import { drawCourtLines, drawHardwood } from "./courtDrawing";
+import { drawCourtLines, drawHardwood, twoPointArea } from "./courtDrawing";
 import { ShotDetail } from "./ShotDetail";
 
 export function CourtCanvas({ bestKey, results, heatmapPoints, showProb, attacker, defender, season, context, selected, setSelected }: { bestKey: string; results: ZoneResult[]; heatmapPoints: HeatmapPoint[]; showProb: boolean; attacker: Player; defender: Player; season: string; context: GameContext; selected: number | null; setSelected: (i: number | null) => void }) {
@@ -139,9 +139,15 @@ export function CourtCanvas({ bestKey, results, heatmapPoints, showProb, attacke
     const values = heatmapPoints.map((p) => (showProb ? p.make_probability : p.expected_points));
 
     if (values.length > 0) {
+      // Which side of the three-point line each sample is on: a shot's value
+      // jumps there (two points to three), so the field is built for each
+      // side from that side's samples only and painted inside its own area.
+      // One field smoothed straight across the line blended a long two into a
+      // corner three, and the most important line on the floor vanished from
+      // the data.
       const pts = heatmapPoints.map((p, i) => {
         const c = courtToCanvas(p.loc_x, p.loc_y);
-        return { x: c.x, y: c.y, v: values[i] };
+        return { x: c.x, y: c.y, v: values[i], three: p.shot_type.startsWith("3") };
       });
 
       // Computed on a coarse lattice and upscaled with the browser's bilinear
@@ -150,7 +156,6 @@ export function CourtCanvas({ bestKey, results, heatmapPoints, showProb, attacke
       const CELL = 4;
       const gw = Math.ceil(cw / CELL);
       const gh = Math.ceil(ch / CELL);
-      const field = ctx.createImageData(gw, gh);
 
       // Interpolation falloff. Also the honesty control: past this radius from
       // any real sample the field fades out rather than inventing values for
@@ -160,12 +165,38 @@ export function CourtCanvas({ bestKey, results, heatmapPoints, showProb, attacke
       // field fades out, so thinly-sampled edges of the court recede instead
       // of asserting a value.
       const WEIGHT_FULL = 1.6;
+      // Gaussian weight — smoother than 1/d^2, and it cannot blow up when a
+      // cell lands exactly on a sample.
+      const weight = (d2: number) => Math.exp(-d2 / (2 * (REACH / 2.2) ** 2));
 
-      // PASS 1 — interpolate. The ramp is scaled to the values that actually
-      // end up ON the lattice, not to the raw point values: averaging pulls
-      // peaks in, so scaling to the point maximum meant the top of the ramp
-      // was never reached and the legend promised a red that never appeared.
-      const cellValue = new Float32Array(gw * gh).fill(NaN);
+      // Distance-weighted average of one side's samples (Shepard
+      // interpolation): an average is invariant to how densely the backend
+      // sampled a region, so brightness means value, not grid density.
+      const sideValue = (px: number, py: number, three: boolean, reach: number) => {
+        let wsum = 0;
+        let vsum = 0;
+        for (const pt of pts) {
+          if (pt.three !== three) continue;
+          const d2 = (px - pt.x) ** 2 + (py - pt.y) ** 2;
+          if (d2 > reach * reach) continue;
+          const w = weight(d2);
+          wsum += w;
+          vsum += w * pt.v;
+        }
+        return wsum > 0 ? vsum / wsum : NaN;
+      };
+
+      const inside = twoPointArea();
+      // PASS 1 — interpolate both sides everywhere (so the blur has real
+      // values to spread right up to the line before the clip cuts it), and
+      // the fade from ALL nearby samples, as before: how far the field
+      // reaches is about where anyone shoots, not which side of the line.
+      // The ramp is scaled to the values actually shown, each cell's own
+      // side: averaging pulls peaks in, so scaling to the raw points left the
+      // top of the ramp unreached and the legend promising a colour that
+      // never appeared.
+      const twoValue = new Float32Array(gw * gh).fill(NaN);
+      const threeValue = new Float32Array(gw * gh).fill(NaN);
       const cellAlpha = new Float32Array(gw * gh);
       let lo = Infinity;
       let hi = -Infinity;
@@ -176,45 +207,35 @@ export function CourtCanvas({ bestKey, results, heatmapPoints, showProb, attacke
           const py = gy * CELL + CELL / 2;
 
           let wsum = 0;
-          let vsum = 0;
-
-          for (let i = 0; i < pts.length; i++) {
-            const dx = px - pts[i].x;
-            const dy = py - pts[i].y;
-            const d2 = dx * dx + dy * dy;
-            if (d2 > REACH * REACH) continue;
-            // Gaussian weight — smoother than 1/d^2, and it cannot blow up
-            // when a cell lands exactly on a sample.
-            const w = Math.exp(-(d2) / (2 * (REACH / 2.2) ** 2));
-            wsum += w;
-            vsum += w * pts[i].v;
+          for (const pt of pts) {
+            const d2 = (px - pt.x) ** 2 + (py - pt.y) ** 2;
+            if (d2 <= REACH * REACH) wsum += weight(d2);
           }
-
-          const cell = gy * gw + gx;
           if (wsum <= 0) continue;
+          const cell = gy * gw + gx;
 
-          const value = vsum / wsum;
-          cellValue[cell] = value;
-
-          // Fade on TOTAL weight rather than distance to the nearest sample.
-          // Nearest-distance gives every point its own circular cutoff, so the
-          // boundary of the field is a union of circles and renders as a
-          // scalloped, bubbly edge. Total weight decays smoothly and its
-          // contours follow the shape of the sampled region, which is both
-          // better looking and a more honest depiction of where the estimate
-          // is actually supported.
+          // Fade on TOTAL weight rather than distance to the nearest sample:
+          // nearest-distance gives every point its own circular cutoff and a
+          // scalloped, bubbly edge, where total weight decays smoothly and
+          // follows the shape of the sampled region. Cubed so the field dies
+          // off quickly past the last real sample instead of flooding the
+          // upper half of the court with colour nobody earned.
           const edge = Math.max(0, Math.min(1, wsum / WEIGHT_FULL));
-          // Cubed rather than squared: the field should die off quickly past
-          // the last real sample. With a gentler falloff it flooded the whole
-          // upper half of the court with colour in places nobody shoots from,
-          // which reads as data and is not.
           cellAlpha[cell] = edge * edge * edge;
 
-          // Only cells that are actually drawn get to set the scale — a cell
-          // that fades to nothing should not stretch the legend.
-          if (cellAlpha[cell] > 0.02) {
-            if (value < lo) lo = value;
-            if (value > hi) hi = value;
+          // Near the line a side can have no sample within reach (the far
+          // side's spots are the close ones): look twice as far before
+          // leaving it blank.
+          for (const three of [false, true]) {
+            let v = sideValue(px, py, three, REACH);
+            if (Number.isNaN(v)) v = sideValue(px, py, three, REACH * 2);
+            (three ? threeValue : twoValue)[cell] = v;
+          }
+
+          const own = ctx.isPointInPath(inside, px, py) ? twoValue[cell] : threeValue[cell];
+          if (cellAlpha[cell] > 0.02 && !Number.isNaN(own)) {
+            if (own < lo) lo = own;
+            if (own > hi) hi = own;
           }
         }
       }
@@ -222,35 +243,48 @@ export function CourtCanvas({ bestKey, results, heatmapPoints, showProb, attacke
       if (!isFinite(lo) || !isFinite(hi)) { lo = 0; hi = 1; }
       if (hi - lo < 1e-6) { lo -= 0.05; hi += 0.05; }
 
-      // PASS 2 — colourise against the range the field actually spans.
-      for (let cell = 0; cell < cellValue.length; cell++) {
-        const idx = cell * 4;
-        const value = cellValue[cell];
-        if (Number.isNaN(value)) { field.data[idx + 3] = 0; continue; }
-        const { r, g, b } = heatColor((value - lo) / (hi - lo));
-        field.data[idx] = r;
-        field.data[idx + 1] = g;
-        field.data[idx + 2] = b;
-        // Multiply preserves the grain at any alpha, so the field no longer has to
-        // be held back to keep the boards visible.
-        field.data[idx + 3] = Math.round(246 * cellAlpha[cell]);
-      }
+      // PASS 2 — colourise each side against the range the field spans.
+      const colourise = (vals: Float32Array) => {
+        const img = ctx.createImageData(gw, gh);
+        for (let cell = 0; cell < vals.length; cell++) {
+          const value = vals[cell];
+          if (Number.isNaN(value)) continue;
+          const { r, g, b } = heatColor((value - lo) / (hi - lo));
+          const idx = cell * 4;
+          img.data[idx] = r;
+          img.data[idx + 1] = g;
+          img.data[idx + 2] = b;
+          // Multiply preserves the grain at any alpha, so the field no longer
+          // has to be held back to keep the boards visible.
+          img.data[idx + 3] = Math.round(246 * cellAlpha[cell]);
+        }
+        return img;
+      };
 
-      // Blit the lattice, then let drawImage upscale it smoothly.
-      const tmp = document.createElement("canvas");
-      tmp.width = gw;
-      tmp.height = gh;
-      tmp.getContext("2d")!.putImageData(field, 0, 0);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
-      // The extra blur is what makes the blobs read as organic rather than as
-      // an upscaled lattice. Applied to the field only, before the lines are
-      // drawn, so the court markings stay crisp on top.
-      ctx.filter = "blur(3.5px)";
-      ctx.globalCompositeOperation = "multiply";
-      ctx.drawImage(tmp, 0, 0, cw, ch);
-      ctx.globalCompositeOperation = "source-over";
-      ctx.filter = "none";
+      // Each side blurred on its own, then clipped to its own area: soft
+      // within a side, a clean edge at the line.
+      const outside = new Path2D();
+      outside.rect(0, 0, cw, ch);
+      outside.addPath(inside);
+      const paintSide = (img: ImageData, clip: () => void) => {
+        const tmp = document.createElement("canvas");
+        tmp.width = gw;
+        tmp.height = gh;
+        tmp.getContext("2d")!.putImageData(img, 0, 0);
+        ctx.save();
+        clip();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        // The extra blur is what makes the blobs read as organic rather than
+        // as an upscaled lattice. Applied to the field only, before the lines
+        // are drawn, so the court markings stay crisp on top.
+        ctx.filter = "blur(3.5px)";
+        ctx.globalCompositeOperation = "multiply";
+        ctx.drawImage(tmp, 0, 0, cw, ch);
+        ctx.restore();
+      };
+      paintSide(colourise(twoValue), () => ctx.clip(inside));
+      paintSide(colourise(threeValue), () => ctx.clip(outside, "evenodd"));
 
       heatScale = { lo, hi };
     }
