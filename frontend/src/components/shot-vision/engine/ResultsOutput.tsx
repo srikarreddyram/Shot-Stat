@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import type { GameContext, HeatmapPoint, MatchupResponse, Player, ZoneResult } from "@/lib/shot-vision-data";
 import { getMatchupAPI } from "@/lib/api";
 import { CourtCanvas } from "./court/CourtCanvas";
-import { SimulatedShotMap } from "./court/SimulatedShotMap";
 import { MatchupEdge } from "./MatchupEdge";
 import { ProjectedBadge } from "./badges";
 
@@ -107,34 +106,8 @@ const RANK_PALETTES = {
   worst: { colors: ["#DC2626", "#B91C1C", "#7F1D1D"], heroValue: "#DC2626", label: "WEAKEST ZONE", inspect: "TAP TO INSPECT ▸" },
 } as const;
 
-// HEAT MAP / SHOT MAP over the court: how good every shot is, or the
-// matchup played out from those same predictions (SimulatedShotMap).
-function CourtViewToggle({ view, setView }: { view: "heat" | "shots"; setView: (v: "heat" | "shots") => void }) {
-  return (
-    <div style={{ display: "flex", background: "#111118", borderRadius: 20, padding: 4, width: "fit-content", border: "1px solid rgba(255,255,255,0.05)" }}>
-      {(["heat", "shots"] as const).map((v) => (
-        <button
-          key={v}
-          onClick={() => setView(v)}
-          aria-pressed={view === v}
-          style={{
-            background: view === v ? "#C9A84C" : "transparent",
-            color: view === v ? "#000" : "#64748b",
-            border: "none", padding: "4px 14px", borderRadius: 16,
-            fontFamily: "'JetBrains Mono', monospace", fontSize: 10, fontWeight: 700,
-            cursor: "pointer", transition: "all 0.2s",
-          }}
-        >
-          {v === "heat" ? "HEAT MAP" : "SHOT MAP"}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 export function ResultsOutput({ results, heatmapPoints, attacker, defender, secondaryDefender, season, projected, context }: { results: ZoneResult[]; heatmapPoints: HeatmapPoint[]; attacker: Player; defender: Player; secondaryDefender?: Player | null; season: string; projected: { attacker: boolean; defender: boolean }; context: GameContext }) {
   const [showProb, setShowProb] = useState(false);
-  const [courtView, setCourtView] = useState<"heat" | "shots">("heat");
   // BEST ranks results best-first (results is already sorted that way);
   // WORST reverses the bottom slice so its own #1 is the single worst zone —
   // rank position always means "how extreme," never "index into the array."
@@ -256,12 +229,7 @@ export function ResultsOutput({ results, heatmapPoints, attacker, defender, seco
           </span>
         </div>
       )}
-      <CourtViewToggle view={courtView} setView={setCourtView} />
-      {courtView === "heat" ? (
-        <CourtCanvas bestKey={hero.zone.key} results={results} heatmapPoints={heatmapPoints} showProb={showProb} attacker={attacker} defender={defender} season={season} context={context} selected={selected} setSelected={setSelected} />
-      ) : (
-        <SimulatedShotMap heatmapPoints={heatmapPoints} attacker={attacker} defender={defender} season={season} context={context} showProb={showProb} selected={selected} setSelected={setSelected} />
-      )}
+      <CourtCanvas bestKey={hero.zone.key} results={results} heatmapPoints={heatmapPoints} showProb={showProb} attacker={attacker} defender={defender} season={season} context={context} selected={selected} setSelected={setSelected} />
 
       <RankingToggle view={view} setView={setView} />
 

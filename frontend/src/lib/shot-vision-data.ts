@@ -137,9 +137,6 @@ export interface HeatmapPoint {
   /** The model's predicted share of this player's shots from this point's
    *  sub-zone, 0-1 — the same value on every point in the sub-zone. */
   attainability?: number;
-  /** The zone, split into centre and wing for mid-range and above-the-break
-   *  threes: the unit `attainability` is a share of. */
-  sub_zone?: string;
   /** Expected points here relative to the player's own average. */
   ep_vs_own_average?: number;
   /** Historical attempts the estimate is drawn from. */

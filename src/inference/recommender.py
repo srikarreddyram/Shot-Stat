@@ -77,7 +77,6 @@ from src.inference.explain import (
     explain_shot_quality,
 )
 from src.training.attainability import (
-    attach_sub_zone,
     encode_zone_and_position,
     lookup_diet_history,
 )
@@ -1175,12 +1174,6 @@ class ShotRecommender:
             loc_x=out["loc_x"], loc_y=out["loc_y"],
             prior_diet=self._diet_row(player_id, season, as_of_date=as_of_date),
         )
-        # Attainability is a share per SUB-zone (the wide zones split into
-        # centre and wing), repeated on every grid point in it. Naming the
-        # sub-zone lets a client turn the shares into a shot distribution
-        # without re-deriving the split, which is defined once, in
-        # attach_sub_zone.
-        out["sub_zone"] = attach_sub_zone(out[["zone", "loc_x", "loc_y"]])["sub_zone"].values
 
         # Ranking score. Attainability enters as a square root rather than
         # linearly: weighting it fully would collapse every recommendation onto

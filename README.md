@@ -34,13 +34,6 @@ The two are reported separately and combined into a ranking, so the interface ca
 tell "a great shot for you" apart from "a shot you can actually get". Results
 show the best zones and, at the flip of a toggle, the worst.
 
-The court has two views. The **heat map** shows how good a shot is from every
-spot. The **shot map** plays the matchup out from both predictions: each shot's
-zone follows the predicted shot diet, it goes in at that spot's predicted make
-%, and the shots replay one by one. One game is 20 shots; over 25 games the luck
-evens out. It's labelled SIMULATED and set against what the model expects,
-since none of it is real shots.
-
 ![Shot engine](docs/screenshots/02-shot-engine.png)
 
 ### Every number explains itself
@@ -275,7 +268,7 @@ python scripts/refresh_season.py
 ```
 
 `./scripts/dev.sh` starts the FastAPI backend and the React frontend on fresh
-ports, wires them together, and prints the URLs. Tests: `pytest` (327 tests;
+ports, wires them together, and prints the URLs. Tests: `pytest` (326 tests;
 `pytest -m "not slow"` skips the ones that need trained models and the full
 database). See [`COMMANDS.md`](COMMANDS.md) for every ingestion step, ablation
 flag and evaluation tool.
