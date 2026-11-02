@@ -103,8 +103,8 @@ PRIMARY_DEFENDER_DISPERSION = 0.55
 class ShotRecommender:
     """Loads the trained models and scores court locations for a matchup."""
 
-    def __init__(self, model_name: str = "shot-quality-v20",
-                 attainability_name: str = "attainability-pit",
+    def __init__(self, model_name: str = config.SHOT_QUALITY_MODEL,
+                 attainability_name: str = config.ATTAINABILITY_MODEL,
                  model_dir: str | Path = MODEL_DIR):
         model_dir = Path(model_dir)
 

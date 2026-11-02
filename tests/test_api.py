@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+import config
 import src.inference.api as api_mod
 import src.inference.recommender as rec_mod
 from src.features.point_in_time import DEFENSE_CATEGORIES
@@ -20,7 +21,7 @@ from src.features.shrinkage import BetaPrior
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 
-MODEL_NAME = "shot-quality-v20"
+MODEL_NAME = config.SHOT_QUALITY_MODEL
 
 pytestmark = pytest.mark.skipif(
     not (MODELS_DIR / f"metadata_{MODEL_NAME}.json").exists(),

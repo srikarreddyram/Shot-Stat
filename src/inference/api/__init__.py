@@ -47,6 +47,7 @@ from sqlalchemy import text
 # see scripts/dev.sh. One `.parent` deeper than when this was a flat
 # api.py, since this file now lives at src/inference/api/__init__.py.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import config
 from src.inference.recommender import ShotRecommender
 from src.db.database import get_engine
 
@@ -62,17 +63,15 @@ latest_season: str = None
 async def lifespan(app: FastAPI):
     global recommender, db_engine, latest_season
     db_engine = get_engine()
-    # Model names are now descriptive rather than a v1/v2/v3 counter, and each
-    # one has a runs/<stamp>__<name>/run.json recording exactly what it scored.
-    # The list is ordered newest-first; the first that loads wins.
-    for model_name in ["shot-quality-v20", "shot-quality-v19", "shot-quality-v13", "shot-quality-v12", "shot-quality-v11", "shot-quality-v10", "shot-quality-v9", "shot-quality-v8", "shot-quality-v5", "shot-quality-v4", "shot-quality", "v3", "v2", "v1"]:
-        try:
-            recommender = ShotRecommender(model_name=model_name)
-            break
-        except Exception as e:
-            print(f"⚠ Could not load model {model_name}: {e}")
-    if recommender is None:
-        print("  API will start but /recommend endpoints won't work until a model is trained.")
+    # Exactly one model, named in config. No fallback to an older version: a
+    # model trained against an earlier feature set can load cleanly and then
+    # score wrongly, so a failure here should be visible, not papered over.
+    # The API still starts, because the stats endpoints don't need a model.
+    try:
+        recommender = ShotRecommender()
+    except Exception as e:
+        print(f"⚠ Could not load model {config.SHOT_QUALITY_MODEL}: {e}")
+        print("  API will start but /recommend endpoints won't work until it loads.")
 
     # The most recent season with ingested player data. Clients (the UI) should
     # use this instead of hardcoding a season string, which silently goes stale

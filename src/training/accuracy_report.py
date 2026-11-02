@@ -138,7 +138,7 @@ def contest_ceiling(engine, season: str = "2023-24") -> dict | None:
     return out
 
 
-def report(model_name: str = "shot-quality-v9", season: str | None = None) -> dict:
+def report(model_name: str = config.SHOT_QUALITY_MODEL, season: str | None = None) -> dict:
     """Print the full accuracy argument. Returns the computed numbers."""
     from src.inference.recommender import ShotRecommender
 
@@ -277,7 +277,7 @@ def report(model_name: str = "shot-quality-v9", season: str | None = None) -> di
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Explain and justify model accuracy.")
-    parser.add_argument("--model", default="shot-quality-v9")
+    parser.add_argument("--model", default=config.SHOT_QUALITY_MODEL)
     parser.add_argument("--season", default=None, help="Override the held-out season")
     args = parser.parse_args()
     report(model_name=args.model, season=args.season)

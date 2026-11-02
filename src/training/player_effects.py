@@ -122,7 +122,7 @@ def _build_design(df: pd.DataFrame, players: list[str], defenders: list[str]):
     )
 
 
-def fit_effects(model_name: str = "shot-quality-v9") -> dict:
+def fit_effects(model_name: str = config.SHOT_QUALITY_MODEL) -> dict:
     from src.inference.recommender import ShotRecommender
 
     rec = ShotRecommender(model_name=model_name)
@@ -282,6 +282,6 @@ def fit_effects(model_name: str = "shot-quality-v9") -> dict:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Fit hierarchical player/defender effects.")
-    parser.add_argument("--model", default="shot-quality-v9")
+    parser.add_argument("--model", default=config.SHOT_QUALITY_MODEL)
     args = parser.parse_args()
     fit_effects(model_name=args.model)

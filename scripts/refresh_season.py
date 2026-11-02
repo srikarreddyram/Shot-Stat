@@ -41,7 +41,7 @@ sys.path.insert(0, str(ROOT))
 
 import config  # noqa: E402
 
-DEFAULT_MODEL = "shot-quality-v20"
+DEFAULT_MODEL = config.SHOT_QUALITY_MODEL
 
 
 @dataclass(frozen=True)

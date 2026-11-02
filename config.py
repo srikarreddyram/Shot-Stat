@@ -76,6 +76,13 @@ CURRENT_SEASONS = [
 # For single-season testing
 TEST_SEASONS = ["2023-24"]
 
+# ── Production models ──────────────────────────────────────────────────────
+# The models the API serves, and the default every CLI tool evaluates.
+# Training a model never changes these: promoting one is a deliberate edit
+# here, made only after it beats the current one on held-out data.
+SHOT_QUALITY_MODEL = "shot-quality-v20"
+ATTAINABILITY_MODEL = "attainability-pit"
+
 # ── Rate Limiting (nba_api) ────────────────────────────────────────────────
 REQUEST_DELAY = 0.6          # seconds between API calls
 MAX_RETRIES = 5              # max retry attempts on failure

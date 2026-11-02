@@ -28,7 +28,7 @@ MODEL_DIR = Path(config.PROJECT_ROOT) / "models"
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", default="shot-quality-v20",
+    parser.add_argument("--model", default=config.SHOT_QUALITY_MODEL,
                         help="Model whose feature_cols/feature_bounds/seasons to match")
     parser.add_argument("--add-season", action="append", default=[], metavar="SEASON",
                         help="Also index this season's shots (repeatable) — e.g. the "
