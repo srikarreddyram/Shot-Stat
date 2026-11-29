@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from src.db.database import register_unaccent
-from src.db.models import Base, PlayerTwoKRating
+from src.db.models import Base, DefenderStats, PlayerTrackingStats, PlayerTwoKRating, Shot
 from src.inference import player_ratings as pr
 
 
@@ -101,3 +101,30 @@ def test_rating_lookup_never_overrides_a_measured_rating(engine, monkeypatch):
 def test_rating_lookup_with_no_measured_table_and_no_two_k_data_is_empty(engine, monkeypatch):
     monkeypatch.setattr(pr, "ratings_for_season", lambda engine, season: pd.DataFrame())
     assert pr.rating_lookup(engine, "2025-26") == {}
+
+
+def test_defence_rating_counts_each_defended_shot_once(engine):
+    """The NBA's categories overlap (a rim shot is also a two and an
+    inside-ten-feet shot), so only 'Overall' may be read. Here the overlapping
+    categories point the opposite way to 'Overall' and must be ignored."""
+    Session = sessionmaker(bind=engine)
+    with Session() as session:
+        for pid, overall_pm, other_pm in [("STOPPER", -0.06, 0.20), ("SIEVE", 0.06, -0.20)]:
+            session.add(PlayerTrackingStats(player_id=pid, season="2025-26", gp=60, min_per_game=24.0))
+            for i in range(pr.MIN_SHOTS_FOR_RATING):
+                session.add(Shot(
+                    shot_id=f"{pid}-{i}", game_id="G1", player_id=pid, season="2025-26",
+                    shot_made=i % 2, shot_type="2PT Field Goal", zone="Mid-Range",
+                ))
+            for category, pm in [("Overall", overall_pm), ("2 Pointers", other_pm),
+                                 ("Less Than 6Ft", other_pm), ("Less Than 10Ft", other_pm)]:
+                session.add(DefenderStats(
+                    player_id=pid, season="2025-26", season_type="Regular Season",
+                    defense_category=category, d_fga=300, pct_plusminus=pm,
+                ))
+        session.commit()
+
+    out = pr.compute_ratings(engine, "2025-26").set_index("player_id")
+
+    assert out.loc["STOPPER", "def_rating"] > out.loc["SIEVE", "def_rating"]
+    assert out.loc["STOPPER", "pm_shrunk"] == pytest.approx(-0.06 * 300 / (300 + pr.DEFENCE_PRIOR_ATTEMPTS))

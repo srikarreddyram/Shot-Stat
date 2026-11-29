@@ -69,6 +69,14 @@ SCORING_PRIOR_ATTEMPTS = 250.0
 MIN_SHOTS_FOR_RATING = 100
 MIN_MINUTES_FOR_RATING = 8.0
 
+# The defensive term, in shots actually defended (weighted across the blended
+# seasons). The prior is how many such shots it takes to move a player halfway
+# off league-normal. FG%-allowed repeats weakly from season to season
+# (r = 0.39), which by itself would argue for about 770; ratings barely differ
+# between 400 and 770. Below the minimum no defensive rating is published.
+DEFENCE_PRIOR_ATTEMPTS = 400.0
+MIN_DEFENDED_FOR_RATING = 66
+
 # Ratings are mapped onto this band rather than 0-100. A replacement-level NBA
 # player is not a "2 out of 100" — everyone here is among the best few hundred
 # basketball players alive, and a scale that starts at zero implies a range the
@@ -123,7 +131,7 @@ def compute_ratings(engine, season: str) -> pd.DataFrame:
 
     A single season is a genuinely noisy basis for these numbers — the
     defensive component in particular is a shrunk FG%-allowed-vs-normal on
-    a median of ~250 defended attempts, which is why the naive single-season
+    a median of under 400 defended attempts, which is why the naive single-season
     version could put a known-elite, multi-year defender at 77 in a down
     year. Blending in recent seasons is a real stabilizer for that, not a
     cosmetic change: it uses more of the evidence actually available about
@@ -226,15 +234,18 @@ def compute_ratings(engine, season: str) -> pd.DataFrame:
     # Blended the same way as scoring: recency-weighted SUMS of the raw
     # defended-attempts volume, which is what the shrinkage formula below
     # needs. This is the component most worth blending — a shrunk FG%-
-    # allowed-vs-normal on a median of ~250 defended attempts in ONE season
+    # allowed-vs-normal on a median of under 400 defended attempts in ONE season
     # is genuinely noisy, and it is what put a known multi-year plus
     # defender at 77 off a single down/thin-sample year.
+    # 'Overall' only. The other categories overlap — a shot at the rim is also
+    # in '2 Pointers' and 'Less Than 10Ft' — so adding them up counted close
+    # shots three times and threes twice.
     defence_raw = pd.read_sql(text(f"""
         SELECT player_id, season,
                SUM(d_fga) AS d_fga,
                SUM(pct_plusminus * d_fga) / NULLIF(SUM(d_fga), 0) AS pm
         FROM defender_stats
-        WHERE season IN ({season_in}) AND defense_category != 'Overall'
+        WHERE season IN ({season_in}) AND defense_category = 'Overall'
           AND season_type = 'Regular Season'
           AND d_fga IS NOT NULL
         GROUP BY player_id, season
@@ -257,13 +268,12 @@ def compute_ratings(engine, season: str) -> pd.DataFrame:
             }),
             include_groups=False,
         )
-        prior_fga = 400.0
         defence["pm_shrunk"] = (
-            defence["pm"] * defence["d_fga"] / (defence["d_fga"] + prior_fga)
+            defence["pm"] * defence["d_fga"] / (defence["d_fga"] + DEFENCE_PRIOR_ATTEMPTS)
         )
         # Below this, decline to publish a number at all rather than publish a
         # confident-looking one built on noise.
-        defence.loc[defence["d_fga"] < 150, "pm_shrunk"] = np.nan
+        defence.loc[defence["d_fga"] < MIN_DEFENDED_FOR_RATING, "pm_shrunk"] = np.nan
         df = df.merge(
             defence[["player_id", "pm_shrunk", "d_fga"]], on="player_id", how="left"
         )
