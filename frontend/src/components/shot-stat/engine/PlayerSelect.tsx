@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { heightToFeet, type Player } from "@/lib/shot-vision-data";
+import { heightToFeet, type Player } from "@/lib/shot-stat-data";
 import { searchPlayersAPI } from "@/lib/api";
 import { foldAccents } from "./textUtils";
 import { ProjectedBadge, TwoKBadge } from "./badges";

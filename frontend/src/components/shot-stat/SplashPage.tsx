@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import VideoBackdrop from "./video-backdrop";
 import {
-  BrandLockup, LeagueBrandMark, NBAEdgeBezel, ShotVisionMark, SiteNav, teamLogoUrl,
+  BrandLockup, LeagueBrandMark, NBAEdgeBezel, ShotStatMark, SiteNav, teamLogoUrl,
 } from "@/components/stat-engine/ui";
 
 interface Props {
@@ -274,7 +274,7 @@ export default function SplashPage({ onLaunch }: Props) {
             ))}
           </div>
 
-          {/* SECTION 0 — what SHOT VISION is now: three products, one engine */}
+          {/* SECTION 0 — what SHOT STAT is now: three products, one engine */}
           <SectionOverlay active={section === 0} align="center">
             <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
               <div style={{ fontFamily: "'Bebas Neue', sans-serif", fontSize: "min(200px, 26vw)", color: "rgba(201,168,76,0.018)", letterSpacing: "0.02em" }}>
@@ -284,9 +284,9 @@ export default function SplashPage({ onLaunch }: Props) {
             <div style={{ position: "relative", maxWidth: 820, margin: "0 auto", padding: "0 24px", textAlign: "center" }}>
               <div style={{ display: "flex", justifyContent: "center", opacity: 0,
                             animation: section === 0 ? "statPop 0.7s cubic-bezier(0.34,1.56,0.64,1) 0.05s forwards" : undefined }}>
-                <ShotVisionMark size={84} />
+                <ShotStatMark size={84} />
               </div>
-              <div style={{ marginTop: 22 }}><Tag>SHOT VISION · NBA INTELLIGENCE</Tag></div>
+              <div style={{ marginTop: 22 }}><Tag>SHOT STAT · NBA INTELLIGENCE</Tag></div>
               <div style={{ marginTop: 22, display: "flex", flexDirection: "column", alignItems: "center" }}>
                 <WordLine text="Read the game" active={section === 0} />
                 <WordLine text="before it's played." active={section === 0} delay={0.18} />
@@ -466,7 +466,7 @@ export default function SplashPage({ onLaunch }: Props) {
                             animation: "ambientPulse 5s ease infinite" }} />
             </div>
             <div style={{ position: "relative", textAlign: "center", padding: "0 24px", maxWidth: 1080, margin: "0 auto" }}>
-              <Tag>SHOT VISION</Tag>
+              <Tag>SHOT STAT</Tag>
               <div style={{ marginTop: 22, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
                 <WordLine text="Know before" active={section === 5} size={120} />
                 <WordLine text="tip-off." active={section === 5} delay={0.22} size={120} />

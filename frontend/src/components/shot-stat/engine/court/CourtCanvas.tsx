@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ZONES, type GameContext, type HeatmapPoint, type Player, type ZoneResult } from "@/lib/shot-vision-data";
+import { ZONES, type GameContext, type HeatmapPoint, type Player, type ZoneResult } from "@/lib/shot-stat-data";
 import {
   COURT_AREA_H, COURT_CH, COURT_CW, FIELD_REACH, HEAT_RAMP, LEGEND_BG, LEGEND_H,
   courtToCanvas, heatColor, heatSwatch,

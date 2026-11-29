@@ -1,4 +1,4 @@
-import { heightToFeet, type MatchupResponse, type Player } from "@/lib/shot-vision-data";
+import { heightToFeet, type MatchupResponse, type Player } from "@/lib/shot-stat-data";
 import { Disclosure } from "./explain/Disclosure";
 import { ProjectedBadge } from "./badges";
 

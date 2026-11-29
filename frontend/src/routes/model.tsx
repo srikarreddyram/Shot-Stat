@@ -25,7 +25,7 @@ type Tab = "features" | "archetypes";
 export const Route = createFileRoute("/model")({
   head: () => ({
     meta: [
-      { title: "SHOT VISION — Model" },
+      { title: "SHOT STAT — Model" },
       {
         name: "description",
         content:

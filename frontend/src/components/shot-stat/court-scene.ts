@@ -8,7 +8,7 @@
  *   curl -L -o public/models/player.glb \
  *     https://cdn.jsdelivr.net/gh/mrdoob/three.js@r157/examples/models/gltf/Xbot.glb
  *
- * The animated court behind the SHOT VISION splash page.
+ * The animated court behind the SHOT STAT splash page.
  *
  * Three procedurally-rigged figures run one continuous possession — live
  * dribble, closeout, kick-out pass, give-and-go cut, and a two-hand dunk.

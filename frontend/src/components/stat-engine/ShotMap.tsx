@@ -14,7 +14,7 @@ import {
   useShotMap,
 } from "../../lib/shot-maps";
 import { ShotFilter, ShotReplay } from "./ShotReplay";
-import { drawCourtLines, drawHardwood, fillZone } from "../shot-vision/engine/court/courtDrawing";
+import { drawCourtLines, drawHardwood, fillZone } from "../shot-stat/engine/court/courtDrawing";
 import {
   COURT_AREA_H,
   COURT_CW,
@@ -25,7 +25,7 @@ import {
   divergingColor,
   heatColor,
   heatSwatch,
-} from "../shot-vision/engine/court/geometry";
+} from "../shot-stat/engine/court/geometry";
 import { formatStat, percentileOf, rankOf } from "../../lib/stat-engine";
 import {
   C,

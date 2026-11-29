@@ -1,4 +1,4 @@
-import type { AttainabilityExplanation } from "@/lib/shot-vision-data";
+import type { AttainabilityExplanation } from "@/lib/shot-stat-data";
 import { formatAttainability, ordinal } from "./format";
 
 // The attainability breakdown, opened from the shot detail panel.

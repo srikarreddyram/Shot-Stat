@@ -10,7 +10,7 @@ import { formatStat, SeasonPoint } from "../../lib/stat-engine";
 // The accent is a CSS custom property, not a constant, so opening a team or
 // player profile can re-theme the whole page to that team's colours without
 // threading an accent prop through every component. accentVars() below
-// produces the values; DEFAULT_ACCENT is SHOT VISION's own gold.
+// produces the values; DEFAULT_ACCENT is SHOT STAT's own gold.
 export const DEFAULT_ACCENT = "#C9A84C";
 
 export const C = {
@@ -355,7 +355,7 @@ export function RankPill({ rank, outOf, pct }: { rank: number; outOf: number; pc
 // set --se-accent; without a fallback they'd silently turn white there.
 const GOLD_FALLBACK = "var(--se-accent, #C9A84C)";
 
-export function ShotVisionMark({ size = 30 }: { size?: number }) {
+export function ShotStatMark({ size = 30 }: { size?: number }) {
   return (
     <img src={size < 40 ? "/favicon.svg" : "/icon.svg"} alt="" aria-hidden="true" width={size} height={size}
          style={{ display: "block", borderRadius: size * 0.22, flexShrink: 0 }} />
@@ -364,10 +364,10 @@ export function ShotVisionMark({ size = 30 }: { size?: number }) {
 
 export function BrandLockup({ size = 30, sub }: { size?: number; sub?: ReactNode }) {
   return (
-    <a href="/" aria-label="SHOT VISION home" style={{ display: "flex", alignItems: "center", gap: 11, textDecoration: "none", color: C.text }}>
-      <ShotVisionMark size={size} />
+    <a href="/" aria-label="SHOT STAT home" style={{ display: "flex", alignItems: "center", gap: 11, textDecoration: "none", color: C.text }}>
+      <ShotStatMark size={size} />
       <div>
-        <div style={{ fontFamily: F.display, fontSize: size * 0.8, letterSpacing: "0.06em", lineHeight: 1 }}>SHOT VISION</div>
+        <div style={{ fontFamily: F.display, fontSize: size * 0.8, letterSpacing: "0.06em", lineHeight: 1 }}>SHOT STAT</div>
         {sub && (
           <div style={{ fontFamily: F.mono, fontSize: 8.5, color: GOLD_FALLBACK, letterSpacing: "0.34em", marginTop: 3 }}>{sub}</div>
         )}
@@ -412,7 +412,7 @@ export function SiteNav({ active, onEngine }: { active?: SiteSection; onEngine?:
   );
 }
 
-/** The sticky header every page shares: league mark, the SHOT VISION
+/** The sticky header every page shares: league mark, the SHOT STAT
  *  lockup with this page's name under it, and the site navigation. */
 export function AppHeader({ sub, active, right }: { sub: ReactNode; active: SiteSection; right?: ReactNode }) {
   return (

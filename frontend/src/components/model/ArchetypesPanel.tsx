@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { drawCourtLines, drawHardwood } from "../shot-vision/engine/court/courtDrawing";
-import { COURT_AREA_H, COURT_CW, courtToCanvas } from "../shot-vision/engine/court/geometry";
+import { drawCourtLines, drawHardwood } from "../shot-stat/engine/court/courtDrawing";
+import { COURT_AREA_H, COURT_CW, courtToCanvas } from "../shot-stat/engine/court/geometry";
 
 // Shot archetypes: real shots clustered by PCA + K-Means over the engine's
 // engineered feature set into kinds of shot like "contested rim driving

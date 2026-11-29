@@ -1,4 +1,4 @@
-# Shot Vision — project overview
+# Shot Stat — project overview
 
 A point-in-time-correct NBA shot-outcome prediction engine, trained on 16
 seasons of play-by-play, tracking, and defensive data, served through an
@@ -24,7 +24,7 @@ a feature was kept or dropped, see [model-versions.md](model-versions.md).
 
 ## What it is
 
-Shot Vision answers one question with real rigor: **given this shooter, this
+Shot Stat answers one question with real rigor: **given this shooter, this
 defender, and this spot on the floor, what is the probability the shot goes
 in — and why?** It is not a box-score dashboard with a model bolted on; the
 model is the product, and everything else — the ingestion pipeline, the

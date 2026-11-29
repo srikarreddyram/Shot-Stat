@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { GameContext, HeatmapPoint, MatchupResponse, Player, ZoneResult } from "@/lib/shot-vision-data";
+import type { GameContext, HeatmapPoint, MatchupResponse, Player, ZoneResult } from "@/lib/shot-stat-data";
 import { getMatchupAPI } from "@/lib/api";
 import { CourtCanvas } from "./court/CourtCanvas";
 import { MatchupEdge } from "./MatchupEdge";

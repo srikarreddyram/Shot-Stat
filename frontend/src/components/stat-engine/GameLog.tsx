@@ -11,7 +11,7 @@ import {
 } from "../../lib/game-logs";
 import { ZONE_SHORT, useShotMap } from "../../lib/shot-maps";
 import { formatStat } from "../../lib/stat-engine";
-import { COURT_AREA_H, COURT_CW, LEGEND_H } from "../shot-vision/engine/court/geometry";
+import { COURT_AREA_H, COURT_CW, LEGEND_H } from "../shot-stat/engine/court/geometry";
 import { ShotFilter, ShotReplay } from "./ShotReplay";
 import {
   C,

@@ -1224,7 +1224,7 @@ class ShotRecommender:
         records = full.to_dict("records")
 
         # Key names are the client's contract (HeatmapResponse in
-        # shot-vision-data.ts). Renaming `heatmap` to `grid` during the rewrite
+        # shot-stat-data.ts). Renaming `heatmap` to `grid` during the rewrite
         # silently emptied the court — the page read `res.heatmap`, got
         # undefined, and rendered every zone with no field at all while the
         # court lines drew fine, so it looked like a styling problem rather

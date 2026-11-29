@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Player } from "@/lib/shot-vision-data";
+import type { Player } from "@/lib/shot-stat-data";
 
 export function PlayerAvatar({ player, size = 40 }: { player: Player; size?: number }) {
   const [broken, setBroken] = useState(false);

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { ZONES, type Player, type ZoneResult, type HeatmapPoint, type Team, type GameContext } from "@/lib/shot-vision-data";
+import { ZONES, type Player, type ZoneResult, type HeatmapPoint, type Team, type GameContext } from "@/lib/shot-stat-data";
 import { getRecommendationHeatmapAPI, checkHealthAPI, getTeamsAPI, getTeamRosterAPI, API_BASE, API_BASE_IS_DEFAULT } from "@/lib/api";
 // Reusing the Stat Engine's team-identity building blocks rather than
 // re-deriving colours/logos here: one TEAM_COLORS map, one logo endpoint,
@@ -459,7 +459,7 @@ export default function EnginePage({ onBack }: Props) {
             onMouseEnter={(e) => { if (canRun && !loading) { e.currentTarget.style.transform = "scale(1.015)"; e.currentTarget.style.boxShadow = `0 0 56px rgba(201,168,76,0.4), 0 0 84px ${NBA_RED}47, 0 0 84px ${NBA_BLUE}52`; } }}
             onMouseLeave={(e) => { e.currentTarget.style.transform = "scale(1)"; if (canRun && !loading) e.currentTarget.style.boxShadow = `0 0 32px rgba(201,168,76,0.2), 0 0 60px ${NBA_RED}33, 0 0 60px ${NBA_BLUE}3D`; }}
           >
-            RUN SHOT VISION →
+            RUN SHOT STAT →
           </button>
           {health === "offline" && (
             <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, color: "#DC2626", letterSpacing: "0.1em", textAlign: "center" }}>

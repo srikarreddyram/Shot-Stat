@@ -52,7 +52,7 @@ import {
 export const Route = createFileRoute("/stats")({
   head: () => ({
     meta: [
-      { title: "SHOT VISION — Stat Engine" },
+      { title: "SHOT STAT — Stat Engine" },
       { name: "description", content: "Browse, rank and compare every player and team stat the engine tracks, from box-score basics to tracking-derived creation and defensive-activity metrics." },
     ],
   }),
@@ -180,7 +180,7 @@ function StatEnginePage() {
 
   // Which team, if any, themes the page. A team profile is its own team; a
   // player profile takes the team they play for. The leaderboards stay on
-  // SHOT VISION gold, since no single team owns a league-wide table.
+  // SHOT STAT gold, since no single team owns a league-wide table.
   const themeTeamId = useMemo(() => {
     if (!selected) return null;
     if (selected.kind === "team") return selected.id;

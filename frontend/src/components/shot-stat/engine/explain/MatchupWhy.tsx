@@ -1,4 +1,4 @@
-import type { MatchupExplanation, ShotQualityBreakdown, ShotQualityFactor } from "@/lib/shot-vision-data";
+import type { MatchupExplanation, ShotQualityBreakdown, ShotQualityFactor } from "@/lib/shot-stat-data";
 
 // One ranked list of factor bars — shared by the offense/defense sections
 // of MatchupWhy. Bar width is relative to the largest factor IN THIS

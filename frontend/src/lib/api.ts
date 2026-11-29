@@ -1,4 +1,4 @@
-import { Player, HeatmapResponse, MatchupResponse, HealthStatus, AttainabilityExplanation, MatchupExplanation, Team, GameContext } from "./shot-vision-data";
+import { Player, HeatmapResponse, MatchupResponse, HealthStatus, AttainabilityExplanation, MatchupExplanation, Team, GameContext } from "./shot-stat-data";
 
 // Ratings are computed by the backend (src/inference/player_ratings.py) as
 // percentile ranks over the whole league, from measured data.

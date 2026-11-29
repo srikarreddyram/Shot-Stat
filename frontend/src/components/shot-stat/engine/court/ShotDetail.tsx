@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AttainabilityExplanation, GameContext, HeatmapPoint, MatchupExplanation, Player } from "@/lib/shot-vision-data";
+import type { AttainabilityExplanation, GameContext, HeatmapPoint, MatchupExplanation, Player } from "@/lib/shot-stat-data";
 import { getAttainabilityExplanationAPI, getMatchupExplanationAPI } from "@/lib/api";
 import { AttainabilityWhy } from "../explain/AttainabilityWhy";
 import { MatchupWhy } from "../explain/MatchupWhy";

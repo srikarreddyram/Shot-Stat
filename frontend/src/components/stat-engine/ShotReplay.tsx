@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ShotList } from "../../lib/shot-maps";
-import { drawCourtLines, drawHardwood } from "../shot-vision/engine/court/courtDrawing";
+import { drawCourtLines, drawHardwood } from "../shot-stat/engine/court/courtDrawing";
 import {
   COURT_AREA_H,
   COURT_CW,
@@ -9,7 +9,7 @@ import {
   LEGEND_BG,
   LEGEND_H,
   courtToCanvas,
-} from "../shot-vision/engine/court/geometry";
+} from "../shot-stat/engine/court/geometry";
 import { F } from "./ui";
 
 // The shot replay: every shot of a season (or of one game) played back in

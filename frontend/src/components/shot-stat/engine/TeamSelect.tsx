@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Team } from "@/lib/shot-vision-data";
+import type { Team } from "@/lib/shot-stat-data";
 import { teamColor, teamLogoUrl } from "@/components/stat-engine/ui";
 import { foldAccents } from "./textUtils";
 

@@ -1,6 +1,6 @@
 {
-  "name": "SHOT VISION",
-  "short_name": "SHOT VISION",
+  "name": "SHOT STAT",
+  "short_name": "SHOT STAT",
   "description": "NBA shot quality against any defender, and every stat for every player.",
   "start_url": "/",
   "display": "standalone",

@@ -1,4 +1,4 @@
-# SHOT VISION — NBA Shot Quality & Analytics Platform
+# SHOT STAT — NBA Shot Quality & Analytics Platform
 
 An NBA analytics app built on 3.5 million shots and every player's and team's box
 score. It has three parts:
