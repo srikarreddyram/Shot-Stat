@@ -638,3 +638,15 @@ def test_between_seasons_rosters_are_the_signed_ones(engine):
     released = se.player_full_profile(engine, "RELEASED", "2024-25")
     assert released["team_id"] is None
     json.dumps(released, allow_nan=False)
+
+
+@pytest.mark.parametrize("team_games, needed", [(82, 58), (19, 14), (20, 14)])
+def test_per_game_averages_need_seventy_percent_of_team_games_to_rank(team_games, needed):
+    columns = se.player_column_metadata(["games_played", "pts", "season_fg_pct", "height"], team_games)
+    by_key = {c["key"]: c for c in columns}
+
+    assert (by_key["pts"]["qualify_key"], by_key["pts"]["qualify_min"]) == ("games_played", needed)
+    # A stat with its own minimum keeps it; one that isn't an average gets none.
+    assert by_key["season_fg_pct"]["qualify_min"] == se.QUALIFIERS["season_fg_pct"][1]
+    assert "qualify_key" not in by_key["height"]
+    assert "qualify_key" not in by_key["games_played"]

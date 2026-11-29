@@ -45,6 +45,11 @@ def regular_season_games(engine, season: str) -> int:
                             {"lo": prefix, "hi": prefix + ":"}).scalar() or 0
 
 
+def games_per_team(engine, season: str) -> float:
+    """Regular-season games the average team has played in `season`."""
+    return 2 * regular_season_games(engine, season) / NBA_TEAMS
+
+
 def season_status(engine) -> dict:
     """The season the Stat Engine opens on (`default`), the newest season
     with any shots (`newest`), and how far into the newest one the league

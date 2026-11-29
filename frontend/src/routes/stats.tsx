@@ -8,22 +8,23 @@ import {
 } from "../components/stat-engine/Visuals";
 import { ShotMapCard, ShotMapGallery, TeamShotMapCard } from "../components/stat-engine/ShotMap";
 import { GameLogCard } from "../components/stat-engine/GameLog";
+import { ModeTabs, PlayerLeaderboard, TeamLeaderboard } from "../components/stat-engine/Leaderboard";
 import { FormerPlayers } from "../components/stat-engine/FormerPlayers";
 import { NewSeasonBanner, SeasonStatus } from "../components/stat-engine/NewSeasonBanner";
 import { RadarChart, RADAR_W } from "../components/stat-engine/ComparePlayers";
 import {
   C, F, NUM, Bar, Card, DEFAULT_ACCENT, EmptyState,
-  ErrorState, GhostButton, RankPill, SearchInput, SectionLabel,
+  ErrorState, GhostButton, RankPill, SectionLabel,
   PlayerAvatar, Segmented, TableSkeleton, TeamBackdrop, TeamChip, TeamPageTint,
   accentVars, teamColor, tierColor, NBAEdgeBezel, NBADefaultWash,
   ChartHeader, CountUp, MOTION_CSS, MiniTable, riseDelay, useViewMode, AppHeader,
 } from "../components/stat-engine/ui";
 import {
-  ArchetypeCatalogueEntry, ArchetypeDetail, ArchetypesResponse, Column,
+  ArchetypeCatalogueEntry, ArchetypesResponse, Column,
   PlayerArchetype, Row, Stat, PlayerProfile, TeamProfile,
-  buildDistributions, formatStat, isRankable, matchesQuery, numericValue,
-  percentileOf, rankOf, foldAccents, sortRows, meetsQualifier, LOWER_IS_BETTER,
-  RADAR_AXES, axisScore, chartOwnedKey, hasArchetype,
+  buildDistributions, formatStat, isRankable, numericValue,
+  percentileOf, rankOf, meetsQualifier,
+  RADAR_AXES, axisScore, chartOwnedKey,
 } from "../lib/stat-engine";
 
 // Stat Engine — browse every stat this project has collected, for every
@@ -200,7 +201,8 @@ function StatEnginePage() {
     }}>
       <style>{TABLE_CSS + MOTION_CSS}</style>
       <NBAEdgeBezel />
-      {themeAbbrev ? <TeamPageTint abbrev={themeAbbrev} /> : <NBADefaultWash />}
+      {/* No wash behind the front page's tables: flat reads calmer. */}
+      {themeAbbrev ? <TeamPageTint abbrev={themeAbbrev} /> : selected ? <NBADefaultWash /> : null}
 
       <AppHeader active="stats" sub={season ? `STAT ENGINE · LEAGUE-WIDE ${season}` : "STAT ENGINE · LEAGUE-WIDE"} />
 
@@ -241,23 +243,16 @@ function StatEnginePage() {
                 <NewSeasonBanner status={seasonStatus} showing={season}
                                  onShow={(s) => setViewSeason(s === seasonStatus.default ? null : s)} />
               )}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap", marginBottom: 18 }}>
-                <Segmented
-                  value={mode}
-                  onChange={(v) => setMode(v as Mode)}
-                  options={[
-                    { value: "players", label: "PLAYERS" },
-                    { value: "teams", label: "TEAMS" },
-                    { value: "compare", label: "COMPARE" },
-                    { value: "former", label: "LEGENDS & FORMER" },
-                  ]}
-                />
-                {mode !== "former" && (
-                  <div style={{ ...NUM, fontSize: 10, color: C.muted, letterSpacing: "0.2em" }}>
-                    {mode === "teams" ? `${teamRows.length} TEAMS` : `${playerRows.length} PLAYERS`}
-                  </div>
-                )}
-              </div>
+              <ModeTabs
+                value={mode}
+                onChange={(v) => setMode(v as Mode)}
+                options={[
+                  { value: "players", label: "Players" },
+                  { value: "teams", label: "Teams" },
+                  { value: "compare", label: "Compare" },
+                  { value: "former", label: "Legends & former" },
+                ]}
+              />
 
               {mode === "players" && (
                 <PlayerLeaderboard
@@ -295,391 +290,6 @@ function StatEnginePage() {
         )}
       </div>
     </div>
-  );
-}
-
-function useSort(defaultKey: string, defaultDir: "asc" | "desc" = "asc") {
-  const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" }>({ key: defaultKey, dir: defaultDir });
-  const toggle = (key: string) =>
-    setSort((s) =>
-      s.key === key
-        ? { key, dir: s.dir === "asc" ? "desc" : "asc" }
-        // A fresh column opens on "who leads the league", which is the
-        // question being asked ~every time someone clicks a stat — so a
-        // lower-is-better stat opens ASCENDING (best defensive rating on
-        // top), not descending, which would lead with the worst team.
-        : { key, dir: key === "name" || key === "team_name" || LOWER_IS_BETTER.has(key) ? "asc" : "desc" }
-    );
-  return { sort, toggle };
-}
-
-function Th({ label, active, dir, onClick, className = "" }: {
-  label: string; active: boolean; dir: "asc" | "desc"; onClick: () => void; className?: string;
-}) {
-  return (
-    <th onClick={onClick} title={label} className={`${className}${active ? " se-active" : ""}`}>
-      {label}
-      <span style={{ opacity: active ? 1 : 0, marginLeft: 4 }}>{dir === "asc" ? "▲" : "▼"}</span>
-    </th>
-  );
-}
-
-function useGroupChooser(columns: Column[]) {
-  const groups = useMemo(() => {
-    const seen: { value: string; label: string }[] = [];
-    for (const c of columns) {
-      if (c.group && !seen.some((g) => g.value === c.group)) {
-        seen.push({ value: c.group, label: c.group_label ?? c.group });
-      }
-    }
-    return seen;
-  }, [columns]);
-  const [group, setGroup] = useState<string | null>(null);
-  const active = group ?? groups[0]?.value ?? "";
-  const shown = useMemo(() => columns.filter((c) => c.group === active), [columns, active]);
-  return { groups, active, setGroup, shown };
-}
-
-/** The column being sorted on, when it is one that can be ranked at all. */
-function useRanking(columns: Column[], rows: Row[], sortKey: string) {
-  const sorted = columns.find((c) => c.key === sortKey);
-  const rankingBy = sorted && isRankable(sorted.key, sorted.fmt) ? sorted : null;
-  const distribution = useMemo(
-    () => (rankingBy ? buildDistributions(rows, [rankingBy.key], columns).get(rankingBy.key) ?? [] : []),
-    [rows, rankingBy, columns]
-  );
-  return { rankingBy, distribution };
-}
-
-// The column-group chooser (Overview, Shooting, Hustle, ...) used to render
-// as a Chips row, but at 9 groups it wrapped onto its own line on anything
-// narrower than a wide desktop. A native <select> holds all of them in one
-// compact control, same idea as the archetype filter below.
-function SectionSelect({ options, value, onChange }: {
-  options: { value: string; label: string }[]; value: string; onChange: (v: string) => void;
-}) {
-  return (
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      style={{
-        flex: "0 1 240px", background: C.surface, border: `1px solid ${C.edgeStrong}`,
-        borderRadius: 3, padding: "9px 13px", color: C.gold,
-        fontFamily: F.mono, fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase",
-        outline: "none",
-      }}
-    >
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>{o.label}</option>
-      ))}
-    </select>
-  );
-}
-
-/** A small labelled number input — "MIN GP" / "MIN MPG" — for filtering out
- *  small-sample players (a bench guy who went 4-for-5 all season) from the
- *  leaderboard regardless of which column is currently sorted. Empty means
- *  no floor at all, not zero, so an unset filter never silently excludes
- *  anyone. */
-function MinFilterInput({ label, value, onChange }: {
-  label: string; value: string; onChange: (v: string) => void;
-}) {
-  return (
-    <div style={{
-      display: "flex", alignItems: "center", gap: 8, flex: "0 0 auto",
-      background: C.surface, border: `1px solid ${value ? C.edgeStrong : C.edge}`,
-      borderRadius: 3, padding: "6px 10px 6px 13px",
-    }}>
-      <span style={{ fontFamily: F.mono, fontSize: 9.5, letterSpacing: "0.15em", color: value ? C.gold : C.muted, whiteSpace: "nowrap" }}>
-        {label}
-      </span>
-      <input
-        type="number"
-        min={0}
-        inputMode="numeric"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="0"
-        style={{
-          width: 44, background: "transparent", border: "none", outline: "none",
-          color: C.text, fontFamily: F.body, fontSize: 13,
-        }}
-      />
-    </div>
-  );
-}
-
-// A native <select>, grouped by category via <optgroup> — the archetype
-// catalogue is 27 entries, too many for the Chips row every other filter on
-// this page uses without wrapping into its own multi-line mess.
-function ArchetypeFilterSelect({ catalogue, value, onChange }: {
-  catalogue: ArchetypeCatalogueEntry[]; value: string; onChange: (v: string) => void;
-}) {
-  const byCategory = useMemo(() => {
-    const groups: { category: string; entries: ArchetypeCatalogueEntry[] }[] = [];
-    for (const entry of catalogue) {
-      let g = groups.find((x) => x.category === entry.category);
-      if (!g) { g = { category: entry.category, entries: [] }; groups.push(g); }
-      g.entries.push(entry);
-    }
-    return groups;
-  }, [catalogue]);
-
-  return (
-    <select
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      style={{
-        flex: "0 1 240px", background: C.surface, border: `1px solid ${value ? C.edgeStrong : C.edge}`,
-        borderRadius: 3, padding: "9px 13px", color: value ? C.gold : C.text,
-        fontFamily: F.body, fontSize: 13, outline: "none",
-      }}
-    >
-      <option value="">All archetypes</option>
-      {byCategory.map((g) => (
-        <optgroup key={g.category} label={g.category}>
-          {g.entries.map((e) => (
-            <option key={e.key} value={e.key}>{e.label}</option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
-  );
-}
-
-function PlayerLeaderboard({ columns, rows, teamNames, archetypeCatalogue, archetypeByPlayer, onOpen }: {
-  columns: Column[]; rows: Row[]; teamNames: Map<string, string>;
-  archetypeCatalogue: ArchetypeCatalogueEntry[];
-  archetypeByPlayer: Map<string, PlayerArchetype>;
-  onOpen: (id: string) => void;
-}) {
-  // 44 columns is far too many for one readable table, so the section tabs
-  // from the profile page double as the leaderboard's column chooser — the
-  // same basic-to-advanced grouping, used to slice width instead of depth.
-  const { groups, active, setGroup, shown } = useGroupChooser(columns);
-  const [query, setQuery] = useState("");
-  const [archetypeFilter, setArchetypeFilter] = useState("");
-  // A user-set volume floor, independent of whichever column is being
-  // ranked. The per-column qualify_key/qualify_min pair below already keeps
-  // a 2-for-3 shooter off the top of a PERCENTAGE ranking, but it only ever
-  // applies to the one column actually being sorted by — browsing the table
-  // unsorted, or sorted by a column with no qualifier of its own, still
-  // surfaces a five-shot-all-season case as a "leader". Empty string means
-  // no floor, not zero — most columns' minimums are left to the user rather
-  // than guessed at.
-  const [minGames, setMinGames] = useState("");
-  const [minMpg, setMinMpg] = useState("");
-  const { sort, toggle } = useSort("name");
-  const { rankingBy, distribution } = useRanking(columns, rows, sort.key);
-
-  const filtered = useMemo(() => {
-    const q = foldAccents(query.trim().toLowerCase());
-    let base = q ? rows.filter((r) => matchesQuery(String(r.name ?? ""), q)) : rows;
-    if (archetypeFilter) {
-      // Any of his labels, not just the headline one: Wembanyama is a
-      // Defensive Anchor first, and still belongs in the Paint Anchor list.
-      base = base.filter((r) => hasArchetype(archetypeByPlayer.get(String(r.player_id)), archetypeFilter));
-    }
-    const gpFloor = minGames.trim() === "" ? null : Number(minGames);
-    if (gpFloor != null && !Number.isNaN(gpFloor)) {
-      base = base.filter((r) => { const v = numericValue(r.games_played); return v != null && v >= gpFloor; });
-    }
-    const mpgFloor = minMpg.trim() === "" ? null : Number(minMpg);
-    if (mpgFloor != null && !Number.isNaN(mpgFloor)) {
-      base = base.filter((r) => { const v = numericValue(r.min_per_game); return v != null && v >= mpgFloor; });
-    }
-    const sorted = sortRows(base, sort.key, sort.dir);
-    if (!rankingBy?.qualify_key) return sorted;
-    // Unqualified players keep their row but sink below everyone who cleared
-    // the threshold — otherwise a 1-for-2 sample still owns the top of the
-    // table, just without a rank badge next to it.
-    const ok = sorted.filter((r) => meetsQualifier(r, rankingBy));
-    return [...ok, ...sorted.filter((r) => !meetsQualifier(r, rankingBy))];
-  }, [rows, query, archetypeFilter, archetypeByPlayer, minGames, minMpg, sort, rankingBy]);
-
-  return (
-    <>
-      <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
-        <SearchInput value={query} onChange={setQuery} placeholder="Search players…" />
-        <SectionSelect options={groups} value={active} onChange={setGroup} />
-        <ArchetypeFilterSelect catalogue={archetypeCatalogue} value={archetypeFilter} onChange={setArchetypeFilter} />
-        <MinFilterInput label="MIN GP" value={minGames} onChange={setMinGames} />
-        <MinFilterInput label="MIN MPG" value={minMpg} onChange={setMinMpg} />
-        <div style={{ fontSize: 11.5, color: C.muted, lineHeight: 1.5 }}>
-          {rankingBy ? (
-            <>
-              Ranked by <span style={{ color: C.gold }}>{rankingBy.label}</span> across{" "}
-              {distribution.length} qualified players — a name search keeps the league rank
-              instead of renumbering.
-              {rankingBy.qualify_key && (
-                <> Needs at least {rankingBy.qualify_min}{" "}
-                  {(columns.find((c) => c.key === rankingBy.qualify_key)?.label ?? "attempts").toLowerCase()}
-                  ; below that the number is shown without a rank.</>
-              )}
-            </>
-          ) : (
-            <>Click any stat column to rank the league by it.</>
-          )}
-        </div>
-      </div>
-
-      <Card style={{ overflow: "hidden" }}>
-        <div className="se-scroll">
-          <table className="se-table">
-            <thead>
-              <tr>
-                <th className="se-stick se-col-rank" style={{ cursor: "default" }}>#</th>
-                <Th className="se-stick se-col-name se-left" label="Player" active={sort.key === "name"} dir={sort.dir} onClick={() => toggle("name")} />
-                <Th className="se-left" label="Team" active={sort.key === "team_id"} dir={sort.dir} onClick={() => toggle("team_id")} />
-                <th className="se-left" style={{ cursor: "default" }}>Archetype</th>
-                {shown.map((c) => (
-                  <Th key={c.key} label={c.label} active={sort.key === c.key} dir={sort.dir} onClick={() => toggle(c.key)} />
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((r, i) => {
-                const qualified = rankingBy ? meetsQualifier(r, rankingBy) : true;
-                const value = rankingBy && qualified ? numericValue(r[rankingBy.key]) : null;
-                const rank = value != null ? rankOf(value, distribution, rankingBy!.key) : null;
-                const pct = value != null ? percentileOf(value, distribution, rankingBy!.key) : null;
-                return (
-                  <tr key={String(r.player_id)} onClick={() => onOpen(String(r.player_id))}>
-                    <td className="se-stick se-col-rank" style={{ color: rank ? tierColor(pct) : C.muted, fontSize: 11 }}>
-                      {rankingBy ? (rank ? rank.rank : "—") : i + 1}
-                    </td>
-                    <td className="se-stick se-col-name se-name se-left">
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
-                        <PlayerAvatar
-                          playerId={String(r.player_id)}
-                          teamAbbrev={r.team_id != null ? teamNames.get(String(r.team_id)) : null}
-                          size={26}
-                        />
-                        {String(r.name ?? "—")}
-                      </span>
-                    </td>
-                    <td className="se-left">
-                      <TeamChip abbrev={r.team_id != null ? teamNames.get(String(r.team_id)) : null} />
-                    </td>
-                    <td className="se-left" style={{ fontSize: 11, color: C.dim }}>
-                      <ArchetypeCell archetype={archetypeByPlayer.get(String(r.player_id))} />
-                    </td>
-                    {shown.map((c) => {
-                      // Only the ranked column is tinted. Colouring every cell
-                      // would turn the table into confetti and stop the tint
-                      // meaning anything.
-                      const isRanked = rankingBy?.key === c.key;
-                      return (
-                        <td key={c.key} style={isRanked ? { color: tierColor(pct), fontWeight: 600 } : undefined}>
-                          {formatStat(r[c.key], c.fmt)}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {filtered.length === 0 && <EmptyState>NO PLAYERS MATCH THAT SEARCH</EmptyState>}
-        </div>
-      </Card>
-    </>
-  );
-}
-
-/** The headline label, and how many more he carries (all of them on hover). */
-function ArchetypeCell({ archetype }: { archetype?: PlayerArchetype }) {
-  if (!archetype?.archetype_label) return <span style={{ color: C.muted }}>—</span>;
-  const more = archetype.archetype_secondary.length;
-  const all = [archetype.archetype_label, ...archetype.archetype_secondary.map((s) => s.label)].join(" · ");
-  return (
-    <span title={all}>
-      {archetype.archetype_label}
-      {more > 0 && <span style={{ ...NUM, color: C.muted, marginLeft: 6, fontSize: 10 }}>+{more}</span>}
-    </span>
-  );
-}
-
-function TeamLeaderboard({ columns, rows, onOpen }: { columns: Column[]; rows: Row[]; onOpen: (id: string) => void }) {
-  const [query, setQuery] = useState("");
-  const { sort, toggle } = useSort("team_name");
-  const { rankingBy, distribution } = useRanking(columns, rows, sort.key);
-
-  const filtered = useMemo(() => {
-    const q = foldAccents(query.trim().toLowerCase());
-    const base = q ? rows.filter((r) => matchesQuery(`${r.team_name ?? ""} ${r.team_abbrev ?? ""}`, q)) : rows;
-    return sortRows(base, sort.key, sort.dir);
-  }, [rows, query, sort]);
-
-  return (
-    <>
-      <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
-        <SearchInput value={query} onChange={setQuery} placeholder="Search teams…" />
-        <div style={{ fontSize: 11.5, color: C.muted, lineHeight: 1.5, maxWidth: 620 }}>
-          Columns prefixed <span style={{ color: C.gold }}>Avg</span> are roster averages of
-          player-level stats, not separately-measured team numbers — defensive rating is the only
-          genuinely team-level stat here.
-        </div>
-      </div>
-
-      <Card style={{ overflow: "hidden" }}>
-        <div className="se-scroll">
-          <table className="se-table">
-            <thead>
-              <tr>
-                <th className="se-stick se-col-rank" style={{ cursor: "default" }}>#</th>
-                <Th className="se-stick se-col-name se-left" label="Team" active={sort.key === "team_name"} dir={sort.dir} onClick={() => toggle("team_name")} />
-                {columns.map((c) => (
-                  <Th key={c.key} label={c.label} active={sort.key === c.key} dir={sort.dir} onClick={() => toggle(c.key)} />
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((r, i) => {
-                const qualified = rankingBy ? meetsQualifier(r, rankingBy) : true;
-                const value = rankingBy && qualified ? numericValue(r[rankingBy.key]) : null;
-                const rank = value != null ? rankOf(value, distribution, rankingBy!.key) : null;
-                const pct = value != null ? percentileOf(value, distribution, rankingBy!.key) : null;
-                return (
-                  <tr key={String(r.team_id)} onClick={() => onOpen(String(r.team_id))}>
-                    <td className="se-stick se-col-rank" style={{ color: rank ? tierColor(pct) : C.muted, fontSize: 11 }}>
-                      {rankingBy ? (rank ? rank.rank : "—") : i + 1}
-                    </td>
-                    <td className="se-stick se-col-name se-name se-left">
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 9 }}>
-                        <span style={{
-                          width: 3, height: 15, borderRadius: 1, flexShrink: 0,
-                          background: teamColor(r.team_abbrev == null ? null : String(r.team_abbrev)),
-                        }} />
-                        {String(r.team_name ?? r.team_abbrev ?? "—")}
-                      </span>
-                    </td>
-                    {columns.map((c) => {
-                      const isRanked = rankingBy?.key === c.key;
-                      return (
-                        <td
-                          key={c.key}
-                          style={
-                            isRanked
-                              ? { color: tierColor(pct), fontWeight: 600 }
-                              : c.derived
-                                ? { color: "rgba(240,240,240,0.55)" }
-                                : undefined
-                          }
-                        >
-                          {formatStat(r[c.key], c.fmt)}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {filtered.length === 0 && <EmptyState>NO TEAMS MATCH THAT SEARCH</EmptyState>}
-        </div>
-      </Card>
-    </>
   );
 }
 
@@ -1157,7 +767,10 @@ function foldVolumes(stats: Stat[], columns: Map<string, Column>): FoldedRow[] {
   const rows: FoldedRow[] = [];
   for (const stat of stats) {
     const volumeKey = columns.get(stat.key)?.qualify_key;
-    const volume = volumeKey && volumeKey !== stat.key ? byKey.get(volumeKey) : undefined;
+    // Games played is the minimum behind per-game averages, but it is a stat in
+    // its own right, not a footnote to one of them.
+    const volume = volumeKey && volumeKey !== stat.key && volumeKey !== "games_played"
+      ? byKey.get(volumeKey) : undefined;
     if (volume && !folded.has(volume.key)) {
       folded.add(volume.key);
       rows.push({ stat, volume });

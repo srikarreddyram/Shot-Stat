@@ -32,16 +32,18 @@ def stat_engine_players(season: Optional[str] = None):
     what each column means and which section it belongs to."""
     if _state.db_engine is None:
         raise HTTPException(status_code=503, detail="Database not loaded.")
-    from src.inference.seasons import season_status
+    from src.inference.seasons import games_per_team, season_status
     from src.inference.stat_engine import build_player_stat_table, player_column_metadata
 
     table = build_player_stat_table(_state.db_engine, season)
+    shown = table.iloc[0]["season"] if not table.empty else season
+    team_games = games_per_team(_state.db_engine, shown) if not table.empty else 0
     return {
-        "season": table.iloc[0]["season"] if not table.empty else season,
+        "season": shown,
         # Where the newest season stands, so the page can say why it opened
         # on last season and offer the new one (see seasons.py).
         "season_status": season_status(_state.db_engine),
-        "columns": player_column_metadata(table.columns),
+        "columns": player_column_metadata(table.columns, team_games),
         "players": _records(table),
     }
 

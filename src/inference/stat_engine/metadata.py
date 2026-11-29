@@ -11,6 +11,8 @@ column list of their own.
 """
 from __future__ import annotations
 
+import math
+
 ZONE_SLUG = {
     "Restricted Area": "rim",
     "In The Paint (Non-RA)": "paint",
@@ -413,11 +415,21 @@ TEAM_STAT_LABELS: dict[str, dict] = {
 }
 
 
-def player_column_metadata(columns) -> list[dict]:
+# The NBA's own rule for its statistical leaders: a per-game average is ranked
+# only for players who have appeared in 70% of their team's games. Without it
+# a few big nights early in a season sit near the top of the scoring list.
+LEADER_GAMES_SHARE = 0.7
+
+
+def player_column_metadata(columns, team_games: float = 0) -> list[dict]:
     """Describe the stat columns actually present in a built table, in
     basic-to-advanced order. The leaderboard's column list is derived from
     STAT_GROUPS here rather than retyped client-side — a duplicated column
-    list is how a renamed stat quietly becomes an empty column."""
+    list is how a renamed stat quietly becomes an empty column.
+
+    `team_games` is how many games a team has played in the table's season;
+    it sets the games a player needs to be ranked on a per-game average."""
+    min_games = math.ceil(round(LEADER_GAMES_SHARE * team_games, 6))
     present = set(columns)
     out = []
     for group in GROUP_ORDER:
@@ -427,6 +439,8 @@ def player_column_metadata(columns) -> list[dict]:
                          "group": group, "group_label": GROUP_LABELS[group],
                          "side": GROUP_SIDE[group]}
                 qualifier = QUALIFIERS.get(col)
+                if qualifier is None and min_games and "per game" in meta["label"].lower():
+                    qualifier = ("games_played", min_games)
                 if qualifier and qualifier[0] in present:
                     entry["qualify_key"], entry["qualify_min"] = qualifier
                 out.append(entry)
